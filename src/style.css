@@ -395,3 +395,13 @@ header input[readonly]{color:#788d95}
 /* The editable diagram uses application-owned marker gestures, not native text dragging.
    Ordinary read-only diagrams keep their selectable text and scroll behavior. */
 .schematic-workspace .schematic-svg[data-schematic-picking]{user-select:none;-webkit-user-select:none}
+
+/* Explicit, staged schematic properties share canonical circuit field markup. */
+.schematic-properties{border-top:1px solid #dce7e9;padding:0 14px 12px;font-size:12px;color:#486673}
+.schematic-properties h2{padding:13px 0 8px;font-size:14px;border:0}
+.schematic-properties p{margin:6px 0;line-height:1.5;overflow-wrap:anywhere}
+.schematic-properties fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:7px}
+.schematic-properties fieldset :is(input,select){min-width:0;width:100%;padding:7px;border:1px solid #d2e0e3;border-radius:6px;background:#fff;color:#31535f}
+.schematic-properties fieldset .resistance-value-row select{width:64px}
+.schematic-properties fieldset small{color:#728893;line-height:1.5}
+.schematic-properties button{padding:8px;border:1px solid #149b91;border-radius:6px;background:#0b958d;color:#fff;font-weight:700}

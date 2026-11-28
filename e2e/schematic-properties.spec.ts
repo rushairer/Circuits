@@ -1,0 +1,51 @@
+import {test,expect} from '@playwright/test';
+
+test('schematic property batch edits the chosen real component, preserves wires and shares history',async({page})=>{
+ await page.goto('/');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await read();
+ await page.locator('#tab-schematic').click();
+ await page.locator('#schematic-part-focus').selectOption('r1');
+ const panel=page.locator('#schematic-properties');
+ const apply=panel.locator('[data-action="schematic-apply-properties"]');
+ await expect(panel.locator('#value')).toHaveValue('330');
+ await panel.locator('#part-name').fill('Filter');
+ await panel.locator('#value').fill('0');
+ await apply.click();
+ await expect(panel.locator('#schematic-property-status')).toContainText('属性无效');
+ expect(await read()).toEqual(before);
+ await panel.locator('#value').fill('4.7');
+ await panel.locator('#value-unit').selectOption('k');
+ await page.locator('[data-action="schematic-zoom-in"]').click();
+ await expect(panel.locator('#value')).toHaveValue('4.7');
+ await expect(panel.locator('#part-name')).toHaveValue('Filter');
+ expect(await read()).toEqual(before);
+ await apply.click();
+ await expect(panel.locator('#schematic-property-status')).toContainText('已保存');
+ const after=await read();
+ expect(after.parts.find((p:any)=>p.id==='r1')).toMatchObject({name:'Filter',value:4700,resistanceUnit:'k'});
+ expect(after.wires).toEqual(before.wires);
+ expect(after.parts.filter((p:any)=>p.id!=='r1')).toEqual(before.parts.filter((p:any)=>p.id!=='r1'));
+ await page.locator('[data-action="schematic-locate-part"]').click();
+ await expect(page.locator('.inspector #value')).toHaveValue('4.7');
+ await expect(page.locator('.inspector #value-unit')).toHaveValue('k');
+ await page.locator('.topbar [data-action="undo"]').click();
+ expect(await read()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();
+ expect(await read()).toEqual(after);
+});
+
+test('schematic property inspector cannot edit running simulation or legacy modal',async({page})=>{
+ await page.goto('/');
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('[data-action="run"]').click();
+ await page.locator('#tab-schematic').click();
+ await page.locator('#schematic-part-focus').selectOption('r1');
+ await expect(page.locator('#schematic-properties #value')).toBeDisabled();
+ await expect(page.locator('[data-action="schematic-apply-properties"]')).toBeDisabled();
+ await page.locator('[data-action="run"]').click();
+ await expect(page.locator('#schematic-properties #value')).toBeEnabled();
+ await page.locator('[data-action="schematic-open"]').click();
+ await expect(page.locator('#schematic-properties')).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});

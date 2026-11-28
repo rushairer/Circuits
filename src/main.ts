@@ -7,7 +7,7 @@ import { paintCrossingWires } from './core/wire-crossings.js';
 import { draftWireVertices,enableClearanceRouting } from './core/wire-visibility.js';
 import { wirePickCandidates, pickWireCandidate, type WirePickCycle, type WirePickCandidate } from './core/wire-picking.js';
 import { recolorWires, removeWires } from './core/wire-batch.js';
-import { LED_COLORS, isLedColor, ledAppearance, changeLedColor } from './core/led-colors.js';
+import { LED_COLORS, ledAppearance } from './core/led-colors.js';
 import { WIRE_TYPES, isWireType, changeWireTypes, wireTypeForDigit, wireConnectorMarkup } from './core/wire-types.js';
 import type { WireType } from './model.js';
 import { createCircuitNote, editCircuitNote, moveCircuitNote, deleteCircuitNote } from './core/notes.js';
@@ -34,8 +34,7 @@ import { schematicNetLocation, type SchematicNetLocation } from './core/schemati
 import { renderSchematicPanel,renderSchematicWorkspace,schematicSvg } from './ui/schematic-panel.js';
 import { renderWorkspaceTabs,renderReadonlyInspector,type WorkspaceView } from './ui/workspace-views.js';
 import { renderQuickProperties, renderQuickWireProperties, placeQuickProperties, type ScreenRect } from './ui/floating-properties.js';
-import { renamePart } from './core/part-name.js';
-import { isResistanceUnit,changeResistorValue } from './core/resistance-units.js';
+import { changePartProperties,type PartPropertyChange } from './core/part-properties.js';
 import { resistorValueFields } from './ui/resistor-value-fields.js';
 import { resistorArtwork } from './ui/resistor-artwork.js';
 import { composeCircuitLayers } from './ui/circuit-layers.js';
@@ -824,6 +823,21 @@ function addBend(wireId:string,point:Point){
  selectedWireIds=new Set([w.id]);selectedBend={id:w.id,index:inserted.index};
  commit(before);
 }
+/** Canonical property field markup shared by circuit and schematic. */
+function partPropertyFields(c:Part):string {
+ return '<label for="part-name">名称</label><input id="part-name" type="text" maxlength="80" autocomplete="off" value="'+escape(c.name??'')+'" placeholder="'+escape(labels[c.kind])+'"/>'+
+   (c.kind==='led'?'<label for="led-color">LED 颜色</label><select id="led-color" aria-label="LED 颜色">'+
+     LED_COLORS.map(color=>'<option value="'+color.value+'" '+(ledAppearance(c.ledColor).value===color.value?'selected':'')+'>'+color.label+'</option>').join('')+
+     '</select><small>仅改变发光与灯罩外观，当前实验求解器尚未按波长调整器件物理模型。</small>':'')+
+   (c.kind==='resistor'?resistorValueFields(c):
+    c.kind==='battery'||c.kind==='capacitor'?'<label>数值 ('+(c.kind==='capacitor'?'µF':'V')+')</label><input id="value" type="number" min="'+(c.kind==='capacitor'?'0.001':'1')+'" step="any" value="'+(c.value??(c.kind==='capacitor'?100:1))+'"/>':'')+(c.kind==='capacitor'?'<label>初始电压（V）</label><input id="rc-initial" type="number" min="-1000" max="1000" step="any" value="'+(c.initialVolts??0)+'"/><small>按 t=0 初始状态计算，不模拟电路的历史充电过程。</small>':'');
+}
+function switchPropertyFields(c:Part,staged=false):string {
+ if(c.kind!=='switch')return '';
+ return '<label for="switch-contact">闭合接触电阻（Ω）</label><input id="switch-contact" type="number" min="0" max="1000000" step="any" value="'+(c.contactOhms??0)+'"/><small>0Ω 为原来的理想闭合开关；可设置 0.1–1,000,000Ω。开路仍不导通。状态改变从 t=0 重新计算。</small>'+
+   (staged?'<label for="switch-state">开关状态</label><select id="switch-state"><option value="false" '+(!c.closed?'selected':'')+'>断开</option><option value="true" '+(c.closed?'selected':'')+'>闭合</option></select>':
+     '<button data-action="toggle-switch">'+(c.closed?'断开开关':'闭合开关')+'</button>');
+}
 function side(){
  if(showExamples){
    const cards=exampleCatalog.map(item=>
@@ -860,12 +874,7 @@ function side(){
  const networkValue=c?.kind==='capacitor'&&lastNetwork?.ok?
    lastNetwork.samples[rcTimeIndex]?.capacitors[c.id]:null;
  if(c)return '<h2>属性 · '+labels[c.kind]+'</h2><div class="field"><p>元件：'+labels[c.kind]+'</p>'+
-    '<label for="part-name">名称</label><input id="part-name" type="text" maxlength="80" autocomplete="off" value="'+escape(c.name??'')+'" placeholder="'+escape(labels[c.kind])+'"/>'+
-   (c.kind==='led'?'<label for="led-color">LED 颜色</label><select id="led-color" aria-label="LED 颜色">'+
-     LED_COLORS.map(color=>'<option value="'+color.value+'" '+(ledAppearance(c.ledColor).value===color.value?'selected':'')+'>'+color.label+'</option>').join('')+
-     '</select><small>仅改变发光与灯罩外观，当前实验求解器尚未按波长调整器件物理模型。</small>':'')+
-   (c.kind==='resistor'?resistorValueFields(c):
-    c.kind==='battery'||c.kind==='capacitor'?'<label>数值 ('+(c.kind==='capacitor'?'µF':'V')+')</label><input id="value" type="number" min="'+(c.kind==='capacitor'?'0.001':'1')+'" step="any" value="'+(c.value??(c.kind==='capacitor'?100:1))+'"/>':'')+(c.kind==='capacitor'?'<label>初始电压（V）</label><input id="rc-initial" type="number" min="-1000" max="1000" step="any" value="'+(c.initialVolts??0)+'"/><small>按 t=0 初始状态计算，不模拟电路的历史充电过程。</small>':'')+'<p id="part-coordinates">坐标 '+Math.round(c.x)+', '+Math.round(c.y)+' · 旋转 '+c.rotation+'°</p>'+(ledReading?'<p>非线性 LED：'+(ledReading.status==='overcurrent'?'过流（超出模型适用范围）':ledReading.status==='unpowered'?'未供电':ledReading.currentMilliAmps.toFixed(2)+' mA · '+ledReading.forwardVolts?.toFixed(2)+' V')+'</p>':'')+(gpioLed?'<p id="gpio-led-inspector">D13 电流：'+gpioLed.currentMilliAmps.toFixed(3)+'mA · '+(gpioLed.status==='overcurrent'?'过流':gpioLed.lit?'点亮':'熄灭')+'</p>':'')+(meterReading?'<p>DC 电压读数：'+(meterReading.status==='measured'&&meterReading.volts!==null?meterReading.volts.toFixed(2)+' V':'—（表笔未连至已求解网络）')+'</p>':'')+(rcMeter?'<p id="rc-meter-inspector">RC 采样电压：'+(rcMeter.status==='measured'&&rcMeter.volts!==null?rcMeter.volts.toFixed(3)+' V · 理想高阻表笔':'—（'+rcMeter.reason+'）')+'</p>':'')+(rcValue?'<p>RC 当前采样：'+rcValue.voltageVolts.toFixed(3)+' V · '+rcValue.currentMilliAmps.toFixed(3)+' mA</p>':'')+(networkValue?'<p id="rc-network-inspector">多电容当前采样：'+networkValue.voltageVolts.toFixed(3)+' V · '+(networkValue.currentMilliAmps===null?'未估算':networkValue.currentMilliAmps.toFixed(3)+' mA')+'</p>':'')+(c.kind==='led'||c.kind==='resistor'?'<p>面包板接触 '+(project.insertions??[]).filter(i=>i.componentId===c.id).length+'/2：移动元件，让引脚靠近插孔即可自动吸附。</p>':'')+(c.kind==='switch'?'<label for="switch-contact">闭合接触电阻（Ω）</label><input id="switch-contact" type="number" min="0" max="1000000" step="any" value="'+(c.contactOhms??0)+'"/><small>0Ω 为原来的理想闭合开关；可设置 0.1–1,000,000Ω。开路仍不导通。状态改变从 t=0 重新计算。</small><button data-action="toggle-switch">'+(c.closed?'断开开关':'闭合开关')+'</button>':'')+
+   partPropertyFields(c)+'<p id="part-coordinates">坐标 '+Math.round(c.x)+', '+Math.round(c.y)+' · 旋转 '+c.rotation+'°</p>'+(ledReading?'<p>非线性 LED：'+(ledReading.status==='overcurrent'?'过流（超出模型适用范围）':ledReading.status==='unpowered'?'未供电':ledReading.currentMilliAmps.toFixed(2)+' mA · '+ledReading.forwardVolts?.toFixed(2)+' V')+'</p>':'')+(gpioLed?'<p id="gpio-led-inspector">D13 电流：'+gpioLed.currentMilliAmps.toFixed(3)+'mA · '+(gpioLed.status==='overcurrent'?'过流':gpioLed.lit?'点亮':'熄灭')+'</p>':'')+(meterReading?'<p>DC 电压读数：'+(meterReading.status==='measured'&&meterReading.volts!==null?meterReading.volts.toFixed(2)+' V':'—（表笔未连至已求解网络）')+'</p>':'')+(rcMeter?'<p id="rc-meter-inspector">RC 采样电压：'+(rcMeter.status==='measured'&&rcMeter.volts!==null?rcMeter.volts.toFixed(3)+' V · 理想高阻表笔':'—（'+rcMeter.reason+'）')+'</p>':'')+(rcValue?'<p>RC 当前采样：'+rcValue.voltageVolts.toFixed(3)+' V · '+rcValue.currentMilliAmps.toFixed(3)+' mA</p>':'')+(networkValue?'<p id="rc-network-inspector">多电容当前采样：'+networkValue.voltageVolts.toFixed(3)+' V · '+(networkValue.currentMilliAmps===null?'未估算':networkValue.currentMilliAmps.toFixed(3)+' mA')+'</p>':'')+(c.kind==='led'||c.kind==='resistor'?'<p>面包板接触 '+(project.insertions??[]).filter(i=>i.componentId===c.id).length+'/2：移动元件，让引脚靠近插孔即可自动吸附。</p>':'')+switchPropertyFields(c)+
    (c.kind==='ammeter'?'<p id="ammeter-inspector">'+
      (simulationMode==='rc'?(rcAmp?.milliAmps!==null&&rcAmp?
        'RC 串联电流：'+rcAmp.milliAmps.toFixed(3)+' mA · '+rcAmp.reason:
@@ -1062,12 +1071,13 @@ function applySchematicPartFocus(reveal=false){
  const panel=app.querySelector<HTMLElement>('.schematic-workspace');
  const picker=panel?.querySelector<HTMLSelectElement>('#schematic-part-focus');
  const locate=panel?.querySelector<HTMLButtonElement>('[data-action="schematic-locate-part"]');
- if(!panel||!picker||!locate)return;
+ if(!panel||!picker||!locate){syncSchematicProperties();return;}
  const nodes=Array.from(panel.querySelectorAll<SVGGElement>('.sch-component[data-schematic-part]'));
  const selected=nodes.find(node=>node.getAttribute('data-schematic-part')===schematicFocusPart);
  if(!selected)schematicFocusPart='';
  picker.value=schematicFocusPart;
  locate.disabled=!selected;
+ syncSchematicProperties();
  for(const node of nodes)node.classList.toggle('sch-part-focused',node===selected);
  const scroll=panel.querySelector<HTMLElement>('.schematic-scroll');
  if(reveal&&selected&&scroll){
@@ -1075,6 +1085,59 @@ function applySchematicPartFocus(reveal=false){
    scroll.scrollLeft+=(item.left+item.width/2)-(viewport.left+viewport.width/2);
    scroll.scrollTop+=(item.top+item.height/2)-(viewport.top+viewport.height/2);
  }
+}
+/** The inline inspector edits the selected diagram component, never the stale canvas selection. */
+function syncSchematicProperties(){
+ const root=app.querySelector<HTMLElement>('#schematic-properties');
+ if(!root)return;
+ const part=project.parts.find(p=>p.id===schematicFocusPart&&p.kind!=='breadboard');
+ const locked=isRunning||Boolean(unoPreview?.ok);
+ const id=part?.id??'';
+ if(root.dataset.propertyPart===id&&root.dataset.locked===String(locked))return;
+ root.dataset.propertyPart=id;root.dataset.locked=String(locked);
+ root.innerHTML='<h2>原理图元件属性</h2>'+
+   (!part?'<p>选择原理图中的元件以编辑属性。</p>':
+     '<p>'+escape(labels[part.kind]+' · '+part.id)+'</p>'+
+     '<fieldset '+(locked?'disabled':'')+'>'+partPropertyFields(part)+switchPropertyFields(part,true)+
+     '<button type="button" data-action="schematic-apply-properties">应用属性</button></fieldset>'+
+     '<p id="schematic-property-status" role="status">'+(locked?'请先停止仿真或 Arduino 预览。':'修改后应用；可在电路视图撤销。')+'</p>');
+}
+function schematicPropertyControls():Array<HTMLInputElement|HTMLSelectElement>{
+ return Array.from(app.querySelectorAll<HTMLInputElement|HTMLSelectElement>('#schematic-properties fieldset input,#schematic-properties fieldset select'));
+}
+function applySchematicProperties(){
+ if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return;
+ const root=app.querySelector<HTMLElement>('#schematic-properties');
+ const status=root?.querySelector<HTMLElement>('#schematic-property-status');
+ const id=root?.dataset.propertyPart;
+ if(!id||id!==schematicFocusPart||!status)return;
+ const controls=schematicPropertyControls();
+ const current=(key:string)=>controls.find(c=>c.id===key)?.value;
+ const changed=(key:string)=>{
+   const control=controls.find(c=>c.id===key);
+   if(!control)return false;
+   const original=control instanceof HTMLSelectElement?
+     Array.from(control.options).find(o=>o.defaultSelected)?.value:control.defaultValue;
+   return control.value!==original;
+ };
+ const changes:PartPropertyChange[]=[];
+ for(const field of ['part-name','led-color','rc-initial','switch-contact','switch-state'] as const){
+   const raw=current(field);
+   if(raw!==undefined&&changed(field))changes.push({field,raw});
+ }
+ const raw=current('value');
+ if(raw!==undefined&&(changed('value')||changed('value-unit')))
+   changes.push({field:'value',raw,unit:current('value-unit')});
+ const next=changePartProperties(project,id,changes);
+ if(!next){status.textContent='属性无效：请检查数值、单位或名称。未保存任何修改。';return;}
+ if(next===project){status.textContent='没有需要保存的修改。';return;}
+ const before=copy();project=next;
+ if(changes.some(c=>c.field==='switch-state'||c.field==='switch-contact'))schematicFocusNet='';
+ if(changes.some(c=>c.field==='switch-state'||c.field==='switch-contact'||c.field==='rc-initial'||c.field==='value'))rcTimeIndex=0;
+ commit(before);
+ const message=app.querySelector<HTMLElement>('#schematic-property-status');
+ if(message)message.textContent='已保存元件属性，可在电路视图撤销。';
+ app.querySelector<HTMLElement>('[data-action="schematic-apply-properties"]')?.focus({preventScroll:true});
 }
 /** Decorate only real conductors and visible pin circles, not their hit paths. */
 function applyCircuitNetFocus(){
@@ -1187,7 +1250,7 @@ function renderImpl(){
   '<button type="button" data-action="auto-route-wires" '+editDisabled+
   ' title="自动绕开器件：选中导线时只整理所选，否则整理全部无手动折点的导线">↱ 智能避让</button></div><div class="tool-group" role="group" aria-label="代码与报表"><button data-action="code">〈/〉 代码</button><button data-action="bom-open" aria-label="查看自动生成的物料清单">▤ BOM</button><button data-action="schematic-open" aria-label="查看自动生成的原理图">◇ 原理图</button></div>'+renderWorkspaceTabs(workspaceView)+'<div class="tool-group" role="group" aria-label="视图与模型"><button data-action="grid">'+(gridEnabled?'网格吸附：开':'网格吸附：关')+'</button><button data-action="solver-mode" aria-label="切换仿真模型">'+(simulationMode==='classic'?'模型：固定 2V':simulationMode==='nonlinear'?'模型：非线性 DC（实验）':'模型：RC 暂态（实验）')+'</button><button data-action="scope-open" '+(!lastScopeCapture?'disabled':'')+' aria-label="打开模拟示波器">▤ 示波器</button></div><button class="run '+(isRunning?'active':'')+'" data-action="run">'+(isRunning?'■ 停止仿真':'▶ 开始仿真')+'</button></div><div class="workspace"><section class="canvas '+(spaceHeld?'pan-mode':'')+(notePlacement?' note-mode':'')+'" id="workspace-main" role="tabpanel" aria-labelledby="tab-'+workspaceView+'" data-view="'+workspaceView+'">' +(workspaceView==='circuit'?canvas()+quickMarkup+analysisHTML+(!scopeOpen?(lastTransient?rcPanel(lastTransient):lastNetwork?rcNetworkPanel(lastNetwork):''):'')+(scopeOpen&&lastScopeCapture?renderScopePanel(lastScopeCapture,scopeCapacitorId,rcTimeIndex):'')+
    (bomOpen?renderBomPanel(createBom(project)):'')+
-   (schematicOpen?renderSchematicPanel(createSchematic(project),schematicZoom):'')+'<div class="canvas-meta">2D · 电路工作台 · '+project.parts.length+' 个元件 · '+project.wires.length+' 根导线 · '+(project.notes?.length??0)+' 条注释 · '+(project.insertions?.length??0)+' 处插孔接触</div><div class="bottom"><span>'+(notePlacement?'添加注释：点击画布放置，Esc 取消':endpointDrag?'正在重接导线：拖动端点到目标引脚':wiring?'正在接线：'+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 松开空白仍保留草稿 · 点击空白加途径点 · Esc 取消':isRunning?(bottomReading??'仿真不可用'):connectionNotice?escape(connectionNotice):selectedIds.size>1?'已选择 '+selectedIds.size+' 个元件 · 拖动整体移动':'设计模式 · 从引脚拖线到另一引脚 · Shift 多选 · 空格或中键平移画布')+'</span>'+(circuitNetFocus?'<button type="button" class="net-inspection-clear" data-action="clear-net-inspection" aria-label="清除电气网络高亮">'+escape(circuitNetFocus.id)+' · '+circuitNetFocus.wireIds.size+' 根导线 · 清除高亮</button>':'')+(wiring?'<button data-action="wire-direction" aria-label="切换接线走线方向">↳ '+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 点击切换</button><button data-action="cancel-wire">取消接线</button>':'')+'<button data-action="zoom-out">−</button><output id="canvas-zoom" aria-label="电路画布缩放比例">'+Math.round(zoom*100)+'%</output><button data-action="zoom-in">＋</button><button data-action="fit" title="F · 缩放到全部元件">适应</button></div>':workspaceView==='schematic'?renderSchematicWorkspace(createSchematic(project),schematicZoom,isRunning):renderBomWorkspace(createBom(project)))+'</section><aside class="inspector">'+(workspaceView==='circuit'?side():renderReadonlyInspector(workspaceView)+(workspaceView==='schematic'?renderSchematicWireEditor(project,isRunning):''))+'</aside></div><footer><span>独立开源教学项目 · DC/RC 与受限 Arduino D13 接线预览，非 AVR 仿真</span><span>v0.4.0-alpha.10 · TypeScript + Vite</span></footer><input id="file" type="file" accept=".json" hidden/>'
+   (schematicOpen?renderSchematicPanel(createSchematic(project),schematicZoom):'')+'<div class="canvas-meta">2D · 电路工作台 · '+project.parts.length+' 个元件 · '+project.wires.length+' 根导线 · '+(project.notes?.length??0)+' 条注释 · '+(project.insertions?.length??0)+' 处插孔接触</div><div class="bottom"><span>'+(notePlacement?'添加注释：点击画布放置，Esc 取消':endpointDrag?'正在重接导线：拖动端点到目标引脚':wiring?'正在接线：'+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 松开空白仍保留草稿 · 点击空白加途径点 · Esc 取消':isRunning?(bottomReading??'仿真不可用'):connectionNotice?escape(connectionNotice):selectedIds.size>1?'已选择 '+selectedIds.size+' 个元件 · 拖动整体移动':'设计模式 · 从引脚拖线到另一引脚 · Shift 多选 · 空格或中键平移画布')+'</span>'+(circuitNetFocus?'<button type="button" class="net-inspection-clear" data-action="clear-net-inspection" aria-label="清除电气网络高亮">'+escape(circuitNetFocus.id)+' · '+circuitNetFocus.wireIds.size+' 根导线 · 清除高亮</button>':'')+(wiring?'<button data-action="wire-direction" aria-label="切换接线走线方向">↳ '+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 点击切换</button><button data-action="cancel-wire">取消接线</button>':'')+'<button data-action="zoom-out">−</button><output id="canvas-zoom" aria-label="电路画布缩放比例">'+Math.round(zoom*100)+'%</output><button data-action="zoom-in">＋</button><button data-action="fit" title="F · 缩放到全部元件">适应</button></div>':workspaceView==='schematic'?renderSchematicWorkspace(createSchematic(project),schematicZoom,isRunning):renderBomWorkspace(createBom(project)))+'</section><aside class="inspector">'+(workspaceView==='circuit'?side():renderReadonlyInspector(workspaceView)+(workspaceView==='schematic'?renderSchematicWireEditor(project,isRunning)+'<section id="schematic-properties" class="schematic-properties"></section>':''))+'</aside></div><footer><span>独立开源教学项目 · DC/RC 与受限 Arduino D13 接线预览，非 AVR 仿真</span><span>v0.4.0-alpha.10 · TypeScript + Vite</span></footer><input id="file" type="file" accept=".json" hidden/>'
  endEditorPhase('markup-and-dom',markupStart);
  syncWireViewport();
  positionQuickProperties();
@@ -1534,8 +1597,16 @@ function handleClick(e:CanvasClick){
    if(w?.bends?.length){const b=copy();delete w.bends;selectedBend=null;commit(b)}
    break;
  }
+ case 'schematic-apply-properties':applySchematicProperties();break;
  case 'quick-toggle-switch':
-  case 'toggle-switch':{const c=project.parts.find(p=>p.id===selection);if(c?.kind==='switch'){const b=copy();c.closed=!c.closed;rcTimeIndex=0;commit(b)}break}
+ case 'toggle-switch':{
+   const c=project.parts.find(p=>p.id===selection);
+   if(workspaceView==='circuit'&&c?.kind==='switch'){
+     const next=changePartProperties(project,c.id,[{field:'switch-state',raw:String(!c.closed)}]);
+     if(next&&next!==project){const before=copy();project=next;rcTimeIndex=0;commit(before);}
+   }
+   break;
+ }
  case 'rotate':rotateSelectedParts();break
  case 'quick-wire-delete':
   case 'delete':deleteSelection();break
@@ -1599,11 +1670,19 @@ function handleClick(e:CanvasClick){
    const ratio=previous?.scrollLeft??0, top=previous?.scrollTop??0;
    const draft=snapshotSchematicTerminalPicker(app);
    const wireDraft=snapshotSchematicWireEditor(app);
+   const propertyDraft=schematicPropertyControls().map(c=>[c.id,c.value] as const);
+   const propertyPart=schematicFocusPart;
    schematicZoom=action==='schematic-zoom-reset'?1:
      Math.max(0.5,Math.min(2,Math.round((schematicZoom+(action==='schematic-zoom-in'?0.25:-0.25))*100)/100));
    render();
    restoreSchematicTerminalPicker(app,draft);
    restoreSchematicWireEditor(app,wireDraft);
+   if(propertyPart===schematicFocusPart){
+     for(const control of schematicPropertyControls()){
+       const saved=propertyDraft.find(([id])=>id===control.id);
+       if(saved&&!control.disabled)control.value=saved[1];
+     }
+   }
    syncSchematicWireEditor(app,project,app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value??'');
    const next=app.querySelector<HTMLElement>('.schematic-scroll');
    if(next){next.scrollLeft=ratio;next.scrollTop=top}
@@ -1740,6 +1819,7 @@ app.addEventListener('input',e=>{
  }});
 app.addEventListener('change',async e=>{
  const t=e.target as HTMLInputElement;
+ if(t.closest('#schematic-properties'))return; // Explicit apply, no blur-time mutation.
  const quickField=t.dataset.quickField;
  if(quickField){
    if(!['value','value-unit','rc-initial','led-color','wire-color','wire-type','part-name'].includes(quickField))return;
@@ -1800,48 +1880,25 @@ app.addEventListener('change',async e=>{
  }
  if(t.id==='wire-palette'){if(WIRE_COLOR_PRESETS.some(x=>x.value===t.value))chooseWireColor(t.value);return;}
  if(t.id==='wire-type'){if(isWireType(t.value))chooseWireType(t.value);return;}
- if(t.id==='led-color'){
-   if(!isLedColor(t.value))return;
-   const id=selection??'';
-   const updated=changeLedColor(project,id,t.value);
-   if(updated&&updated!==project){
-     const before=copy();project=updated;commitVisualEdit(before);
+ if(['led-color','part-name','value','value-unit','switch-contact','rc-initial'].includes(t.id)){
+   if(workspaceView!=='circuit')return;
+   const part=project.parts.find(p=>p.id===selection);
+   if(!part)return;
+   const field=t.id==='value-unit'?'value':t.id as PartPropertyChange['field'];
+   const raw=t.id==='value-unit'?(app.querySelector<HTMLInputElement>('#value')?.value??''):t.value;
+   const unit=app.querySelector<HTMLSelectElement>('#value-unit')?.value;
+   const next=changePartProperties(project,part.id,[{field,raw,unit}]);
+   if(next===null){render();return;}
+   if(next!==project){
+     const before=copy();project=next;
+     if(field==='part-name'||field==='led-color')commitVisualEdit(before);
+     else {if(part.kind==='capacitor'||part.kind==='switch')rcTimeIndex=0;commit(before);}
    }
    return;
  }
- if(t.id==='value-unit'){
-   const part=project.parts.find(p=>p.id===selection);
-   const numeric=app.querySelector<HTMLInputElement>('#value');
-   if(part?.kind!=='resistor'||!isResistanceUnit(t.value)||!numeric||
-      numeric.value.trim()===''){render();return;}
-   const next=changeResistorValue(project,part.id,Number(numeric.value),t.value);
-   if(next===null){render();return;}
-   if(next!==project){const before=copy();project=next;commit(before);}
-   return;
- }
- if(t.id==='part-name'){
-   const changed=renamePart(project,selection??'',t.value);
-   if(changed===null){render();return}
-   if(changed!==project){const before=copy();project=changed;commitVisualEdit(before);}
-   return;
- }
- if(t.id==='name'){project.name=t.value.trim().slice(0,120)||'未命名电路';save();render()}if(t.id==='wire-color'){const w=project.wires.find(w=>w.id===selection);if(w&&/^#[0-9a-f]{6}$/i.test(t.value)){chooseWireColor(t.value)}}if(t.id==='value'){
-  const c=project.parts.find(p=>p.id===selection);
-  if(c?.kind==='resistor'){
-   const selected=app.querySelector<HTMLSelectElement>('#value-unit')?.value;
-   const next=t.value.trim()!==''&&isResistanceUnit(selected)?
-      changeResistorValue(project,c.id,Number(t.value),selected):null;
-   if(next===null){render();return;}
-   if(next!==project){const before=copy();project=next;commit(before);}
-   return;
-  }
-  const num=Number(t.value);
-  if(c&&t.value.trim()!==''&&Number.isFinite(num)&&num>0&&num<=(c.kind==='capacitor'?1e6:1e12)&&(c.kind!=='capacitor'||num>=0.001)){
-   const b=copy();c.value=num;if(c.kind==='capacitor')rcTimeIndex=0;commit(b);
-  }else render();
- }
- if(t.id==='switch-contact'){const c=project.parts.find(p=>p.id===selection);const value=Number(t.value);if(c?.kind==='switch'&&t.value.trim()!==''&&Number.isFinite(value)&&(value===0||(value>=0.1&&value<=1e6))){const before=copy();c.contactOhms=value;rcTimeIndex=0;commit(before)}else render()}
- if(t.id==='rc-initial'){const c=project.parts.find(p=>p.id===selection);const num=Number(t.value);if(c?.kind==='capacitor'&&Number.isFinite(num)&&Math.abs(num)<=1000){const b=copy();c.initialVolts=num;rcTimeIndex=0;commit(b)}else render()}if(t.id==='file'&&t.files?.[0]){try{const p=JSON.parse(await t.files[0].text());if(!validProject(p))throw Error();pointerInput.cancel();const b=copy();project=reconcileInsertions({...p,schemaVersion:2});selection=null;selectedIds.clear();selectedWireIds.clear();selectedNoteId=null;notePlacement=false;notesVisible=true;rcTimeIndex=0;scopeOpen=false;scopeCapacitorId='';commit(b)}catch{alert('JSON 工程文件格式不正确')}}});
+ if(t.id==='name'){project.name=t.value.trim().slice(0,120)||'未命名电路';save();render()}
+ if(t.id==='wire-color'){const w=project.wires.find(w=>w.id===selection);if(w&&/^#[0-9a-f]{6}$/i.test(t.value)){chooseWireColor(t.value)}}
+ if(t.id==='file'&&t.files?.[0]){try{const p=JSON.parse(await t.files[0].text());if(!validProject(p))throw Error();pointerInput.cancel();const b=copy();project=reconcileInsertions({...p,schemaVersion:2});selection=null;selectedIds.clear();selectedWireIds.clear();selectedNoteId=null;notePlacement=false;notesVisible=true;rcTimeIndex=0;scopeOpen=false;scopeCapacitorId='';commit(b)}catch{alert('JSON 工程文件格式不正确')}}});
 app.addEventListener('dragstart',e=>{const p=(e.target as Element).closest<HTMLElement>('[data-kind]');if(p)e.dataTransfer?.setData('text/circuit-kind',p.dataset.kind!)});
 app.addEventListener('dragover',e=>{if((e.target as Element).closest('.canvas'))e.preventDefault()});
 app.addEventListener('drop',e=>{const svg=app.querySelector<SVGSVGElement>('#board');const kind=e.dataTransfer?.getData('text/circuit-kind') as Kind;if(!svg||!parts.includes(kind)||!(e.target as Element).closest('.canvas'))return;e.preventDefault();const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const m=svg.getScreenCTM();if(!m)return;const p=pt.matrixTransform(m.inverse());add(kind,(p.x-panX)/zoom-size[kind][0]/2,(p.y-panY)/zoom-size[kind][1]/2)});
