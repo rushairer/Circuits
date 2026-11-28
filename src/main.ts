@@ -31,6 +31,7 @@ import { enableManualSchematic,moveSchematicComponent,resetManualSchematic } fro
 import { connectSchematicTerminals,deleteSchematicWire,reconnectSchematicWire } from './core/schematic-edit.js';
 import { renderSchematicWireEditor,syncSchematicWireEditor,snapshotSchematicWireEditor,restoreSchematicWireEditor } from './ui/schematic-wire-editor.js';
 import { syncSchematicTerminalPicker,pickSchematicTerminal,clearSchematicTerminalPicker,snapshotSchematicTerminalPicker,restoreSchematicTerminalPicker,createSchematicTerminalDrag } from './ui/schematic-terminal-picker.js';
+import { createSchematicComponentDrag,isSchematicComponentDragTarget } from './ui/schematic-component-drag.js';
 import { schematicNetLocation, type SchematicNetLocation } from './core/schematic-location.js';
 import { renderSchematicPanel,renderSchematicWorkspace,schematicSvg } from './ui/schematic-panel.js';
 import { renderWorkspaceTabs,renderReadonlyInspector,type WorkspaceView } from './ui/workspace-views.js';
@@ -51,6 +52,7 @@ import { appendConnection, reconnectEndpoint, nearestTerminal, identicalConnecti
 import { reconcileInsertions, snapPartToBreadboard, suggestPalettePosition } from './core/placement.js';
 const app=document.querySelector<HTMLDivElement>('#app')!;
 const schematicTerminalDrag=createSchematicTerminalDrag(app,commitSchematicConnection);
+const schematicComponentDrag=createSchematicComponentDrag(app,prepareSchematicComponentDrag);
 
 // Explicit opt-in for reproducible browser diagnostics; no project data,
 // telemetry uploads, persistent state or extra layout reads. Bound the
@@ -1096,7 +1098,8 @@ function syncSchematicLayout(){
  if(!diagram.ok||!diagram.components.length){root.innerHTML='';return;}
  const c=diagram.components.find(c=>c.id===schematicFocusPart);
  const locked=isRunning||Boolean(unoPreview?.ok);
- root.innerHTML='<h2>原理图布局</h2><div class="field"><p>手动布局使用独立坐标与网络编号；暂不绘制手动走线。可在电路视图撤销。</p>'+
+ app.querySelector('.schematic-workspace .schematic-svg')?.toggleAttribute('data-layout-draggable',!!diagram.manualLayout&&!locked);
+ root.innerHTML='<h2>原理图布局</h2><div class="field"><p>手动布局可拖动元件主体或输入独立坐标，网格吸附时按 10 单位移动；引脚仍用于接线。重叠位置不会保存。暂不绘制手动走线。可在电路视图撤销。</p>'+
   '<button type="button" data-action="schematic-layout-toggle" '+(locked?'disabled':'')+'>'+(diagram.manualLayout?'恢复自动布局':'启用手动布局')+'</button>'+
   (diagram.manualLayout&&c?'<fieldset '+(locked?'disabled':'')+'><label for="schematic-layout-x">X 坐标</label><input type="number" step="1" min="38" max="8000" id="schematic-layout-x" value="'+c.x+'"/>'+
    '<label for="schematic-layout-y">Y 坐标</label><input type="number" step="1" min="93" max="20000" id="schematic-layout-y" value="'+c.y+'"/>'+
@@ -1117,6 +1120,38 @@ function editSchematicLayout(move:boolean){
  if(next===project)return;
  const before=copy();project=next;commitVisualEdit(before);
  if(move)applySchematicPartFocus(true);
+}
+/** Capture the current manual projection, never the physical component coordinates.
+ * Preview validation uses the same collision and coordinate rules as numeric edits. */
+function prepareSchematicComponentDrag(id:string){
+ if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return null;
+ const diagram=createSchematic(project);
+ if(!diagram.ok||!diagram.manualLayout)return null;
+ const c=diagram.components.find(c=>c.id===id);
+ if(!c)return null;
+ const source=project;
+ const next=(position:Point)=>project===source&&workspaceView==='schematic'&&!isRunning&&!unoPreview?.ok?
+   moveSchematicComponent(project,diagram,id,position):null;
+ return {
+   position:{x:c.x,y:c.y},grid:gridEnabled?10:1,
+   valid:(position:Point)=>next(position)!==null,
+   commit:(position:Point)=>{
+     const updated=next(position);
+     if(!updated||updated===project)return;
+     const scroll=app.querySelector<HTMLElement>('.schematic-scroll');
+     const left=scroll?.scrollLeft??0,top=scroll?.scrollTop??0;
+     schematicFocusPart=id;
+     const before=copy();project=updated;commitVisualEdit(before);
+     const current=app.querySelector<HTMLElement>('.schematic-scroll');
+     if(current){current.scrollLeft=left;current.scrollTop=top;}
+     const status=app.querySelector<HTMLElement>('#schematic-layout-status');
+     if(status)status.textContent='已保存原理图位置，可在电路视图撤销。';
+   },
+   reject:()=>{
+     const status=app.querySelector<HTMLElement>('#schematic-layout-status');
+     if(status)status.textContent='拖动位置无效或与其他元件重叠。未修改布局。';
+   }
+ };
 }
 /** The inline inspector edits the selected diagram component, never the stale canvas selection. */
 function syncSchematicProperties(){
@@ -1232,6 +1267,7 @@ function render(){
 }
 function renderImpl(){
  schematicTerminalDrag.cancel();
+ schematicComponentDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
  lastGpio=gpioFrame&&unoPreview?.ok&&unoPreview.d13Configured?analyzeGpioD13(project,gpioFrame.high):null;
  lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project):null;
@@ -1967,6 +2003,7 @@ function handlePointerDown(e:CanvasPointer){
  ignoredClick=null;
  // Terminal drags are application-owned; do not start native SVG text selection/dragging.
  if(schematicTerminalDrag.begin(e)){e.preventDefault();return;}
+ if(schematicComponentDrag.begin(e)){e.preventDefault();return;}
  const svg=app.querySelector<SVGSVGElement>('#board'),target=e.target as Element;
  // Pointer gestures must start inside the SVG, never on toolbar or inspector controls.
  if(!target.closest('#board'))return;
@@ -2047,7 +2084,7 @@ function handlePointerDown(e:CanvasPointer){
  render();
 }
 function handlePointerMove(e:CanvasPointer){
- if(schematicTerminalDrag.move(e))return;
+ if(schematicTerminalDrag.move(e)||schematicComponentDrag.move(e))return;
  const pointerTarget=e.target as Element;
  if(pointerTarget.closest?.('#board')){
    updatePinHover(pointerTarget,e.clientX,e.clientY);
@@ -2184,7 +2221,7 @@ function handlePointerMove(e:CanvasPointer){
  refreshScene();
 }
 function handlePointerUp(e:CanvasPointer){
- if(schematicTerminalDrag.end(e))return;
+ if(schematicTerminalDrag.end(e)||schematicComponentDrag.end(e))return;
  if(noteDrag){
    const d=noteDrag;noteDrag=null;
    ignoredClick={x:e.clientX,y:e.clientY,until:e.timeStamp+200};
@@ -2437,6 +2474,7 @@ window.addEventListener('keyup',e=>{
 });
 function cancelCanvasGesture(){
  schematicTerminalDrag.cancel();
+ schematicComponentDrag.cancel();
  // Do not replace a native file input or an unfinished text edit on idle blur.
  if(!drag&&!noteDrag&&!notePlacement&&!bendDrag&&!segmentDrag&&!endpointDrag&&!marquee&&!panDrag&&!wireDrag&&!wiring&&!spaceHeld)return;
  // Roll back every preview, not just whole-wire segment edits. No save/commit.
@@ -2450,7 +2488,7 @@ function cancelCanvasGesture(){
 const pointerInput=bindCanvasPointers(app,{
  down:handlePointerDown,move:handlePointerMove,up:handlePointerUp,tap:handleClick,
  cancel:cancelCanvasGesture,
- additionalCanvasTarget:target=>Boolean(target.closest('.schematic-workspace .sch-terminal-picker'))
+ additionalCanvasTarget:target=>Boolean(target.closest('.schematic-workspace .sch-terminal-picker'))||isSchematicComponentDragTarget(target)
 });
 // Persist the first demo or migrated workspace before browser tests and user edits.
 save();

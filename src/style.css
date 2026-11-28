@@ -405,3 +405,10 @@ header input[readonly]{color:#788d95}
 .schematic-properties fieldset .resistance-value-row select{width:64px}
 .schematic-properties fieldset small{color:#728893;line-height:1.5}
 .schematic-properties button{padding:8px;border:1px solid #149b91;border-radius:6px;background:#0b958d;color:#fff;font-weight:700}
+
+/* Manual-layout body drag is separate from terminal editing and ordinary sheet scrolling. */
+.schematic-workspace .schematic-svg[data-layout-draggable] .sch-component{cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}
+.schematic-workspace .schematic-svg[data-layout-draggable] .sch-terminal-picker{cursor:crosshair}
+.schematic-workspace .sch-component[data-layout-preview]{opacity:.8}
+.schematic-workspace .sch-component[data-layout-preview="valid"] .sch-card{stroke:#148e84;stroke-width:3}
+.schematic-workspace .sch-component[data-layout-preview="invalid"] .sch-card{stroke:#bd4c43;stroke-width:3}
