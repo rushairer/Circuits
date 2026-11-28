@@ -1868,7 +1868,8 @@ app.addEventListener('wheel',e=>{
 },{passive:false});
 function handlePointerDown(e:CanvasPointer){
  ignoredClick=null;
- if(schematicTerminalDrag.begin(e))return;
+ // Terminal drags are application-owned; do not start native SVG text selection/dragging.
+ if(schematicTerminalDrag.begin(e)){e.preventDefault();return;}
  const svg=app.querySelector<SVGSVGElement>('#board'),target=e.target as Element;
  // Pointer gestures must start inside the SVG, never on toolbar or inspector controls.
  if(!target.closest('#board'))return;

@@ -391,3 +391,7 @@ header input[readonly]{color:#788d95}
 .schematic-workspace .sch-terminal-drag-preview{fill:none;stroke:#148e84;stroke-width:2;stroke-dasharray:6 5;vector-effect:non-scaling-stroke;pointer-events:none;opacity:.85}
 .schematic-workspace .sch-terminal-drag-preview[data-target-acquired]{stroke:#347bc5}
 .schematic-workspace .sch-terminal-picker[data-drag-target]{stroke:#347bc5;stroke-width:4}
+
+/* The editable diagram uses application-owned marker gestures, not native text dragging.
+   Ordinary read-only diagrams keep their selectable text and scroll behavior. */
+.schematic-workspace .schematic-svg[data-schematic-picking]{user-select:none;-webkit-user-select:none}

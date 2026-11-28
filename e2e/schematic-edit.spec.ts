@@ -161,6 +161,8 @@ test('physical wire editing cannot change a running simulation or the legacy sch
 });
 
 test('schematic marker drag previews and stages a connection without changing the project until confirmation',async({page})=>{
+ // Give the diagram enough vertical space for both native pointer targets.
+ await page.setViewportSize({width:1440,height:1100});
  await page.goto('/');
  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
  const before=await read();
@@ -170,15 +172,36 @@ test('schematic marker drag previews and stages a connection without changing th
  const source=page.locator('[data-terminal="a1::d13"] .sch-terminal-picker');
  const target=page.locator('[data-terminal="r1::a"] .sch-terminal-picker');
  const preview=page.locator('.sch-terminal-drag-preview');
- // Both pins must be simultaneously visible in the scroll viewport.
+ // At 50%, explicitly bring the two marker centers into the SAME scroll viewport.
+ // A bounding box alone can describe an element hidden by overflow.
  await page.locator('[data-action="schematic-zoom-out"]').click();
  await page.locator('[data-action="schematic-zoom-out"]').click();
- await source.scrollIntoViewIfNeeded();await target.scrollIntoViewIfNeeded();
- const a=await source.boundingBox(),b=await target.boundingBox();
- expect(a).not.toBeNull();expect(b).not.toBeNull();
- const start={x:a!.x+a!.width/2,y:a!.y+a!.height/2},end={x:b!.x+b!.width/2,y:b!.y+b!.height/2};
- await page.mouse.move(start.x,start.y);await page.mouse.down();
- await page.mouse.move(end.x,end.y,{steps:6});
+ const points=async()=>{
+  await expect(source).toBeVisible();await expect(target).toBeVisible();
+  return page.evaluate(()=>{
+   const scroll=document.querySelector<HTMLElement>('.schematic-scroll')!;
+   const a=document.querySelector<SVGCircleElement>('[data-terminal="a1::d13"] .sch-terminal-picker')!;
+   const b=document.querySelector<SVGCircleElement>('[data-terminal="r1::a"] .sch-terminal-picker')!;
+   const center=(el:SVGCircleElement)=>{
+    const p=new DOMPoint(el.cx.baseVal.value,el.cy.baseVal.value).matrixTransform(el.getScreenCTM()!);
+    return {x:Math.round(p.x),y:Math.round(p.y)};
+   };
+   const v=scroll.getBoundingClientRect(),p=center(a),q=center(b);
+   scroll.scrollLeft+=(p.x+q.x)/2-(v.left+v.width/2);
+   scroll.scrollTop+=(p.y+q.y)/2-(v.top+v.height/2);
+   const start=center(a),end=center(b);
+   return {start,end,startHit:document.elementFromPoint(start.x,start.y)===a,
+    endHit:document.elementFromPoint(end.x,end.y)===b};
+  });
+ };
+ const drag=async()=>{
+  const {start,end,startHit,endHit}=await points();
+  expect(startHit,'source marker must receive native pointerdown').toBe(true);
+  expect(endHit,'target marker must receive native pointerup').toBe(true);
+  await page.mouse.move(start.x,start.y);await page.mouse.down();
+  await page.mouse.move(end.x,end.y,{steps:6});
+ };
+ await drag();
  await expect(preview).toHaveCount(1);
  await expect(preview).toHaveAttribute('data-target-acquired','');
  expect(await read()).toEqual(before);
@@ -186,8 +209,9 @@ test('schematic marker drag previews and stages a connection without changing th
  await expect(preview).toHaveCount(0);
  await expect(from).toHaveValue('');await expect(to).toHaveValue('');
  expect(await read()).toEqual(before);
- await page.mouse.move(start.x,start.y);await page.mouse.down();
- await page.mouse.move(end.x,end.y,{steps:6});await page.mouse.up();
+ await drag();await expect(preview).toHaveCount(1);
+ await expect(preview).toHaveAttribute('data-target-acquired','');
+ await page.mouse.up();
  await expect(preview).toHaveCount(0);
  await expect(from).toHaveValue('a1::d13');await expect(to).toHaveValue('r1::a');
  expect(await read()).toEqual(before);
