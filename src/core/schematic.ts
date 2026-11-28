@@ -3,6 +3,7 @@ import {
 } from '../model.js';
 import { buildNetlist, terminalKey } from './netlist.js';
 import { createBom } from './bom.js';
+import { manualSchematic } from './schematic-layout.js';
 
 export const SCHEMATIC_MAX_COMPONENTS=80;
 export const SCHEMATIC_MAX_BREADBOARDS=24;
@@ -39,6 +40,7 @@ export interface SchematicNet {
 }
 export interface SchematicDiagram {
  ok:true;
+ manualLayout?:true;
  name:string;
  width:number;
  height:number;
@@ -197,10 +199,10 @@ export function createSchematic(project:Project):SchematicResult {
  const netX=Math.max(NET_X,BUS_START+Math.max(0,nets.length-1)*BUS_STEP+95);
  for(const net of nets)net.x=netX;
  const height=Math.max(340,nextY+28,...nets.map(n=>n.y+65));
- return {
+ return manualSchematic(project,{
    ok:true,name:project.name,width:Math.max(990,netX+220),height,components,nets,
    unconnectedTerminals:components.flatMap(c=>c.terminals).filter(t=>t.netId===null).length,
    wireCount:project.wires.length,insertionCount:project.insertions?.length??0,
    warnings:netlist.warnings
- };
+ });
 }

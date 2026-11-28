@@ -31,6 +31,7 @@ interface Horizontal {netId:string;y:number;x1:number;x2:number}
 interface Vertical {netId:string;x:number;y1:number;y2:number}
 
 export function routeSchematic(diagram:SchematicDiagram):SchematicRoutes {
+ if(diagram.manualLayout)return empty('手动布局：按真实网络编号连接，暂不绘制手动走线。');
  const nets=[...diagram.nets].sort((a,b)=>a.y-b.y||a.id.localeCompare(b.id,'en'));
  const pins=new Map<string,SchematicTerminal[]>();
  for(const component of diagram.components)

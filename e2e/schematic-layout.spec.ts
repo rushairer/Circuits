@@ -1,0 +1,27 @@
+import {test,expect} from '@playwright/test';
+test('manual schematic positions persist independently and reset through history',async({page})=>{
+ await page.goto('/');
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const initial=await saved();
+ await page.locator('#tab-schematic').click();
+ await page.locator('#schematic-part-focus').selectOption('r1');
+ await page.locator('[data-action="schematic-layout-toggle"]').click();
+ const svg=page.locator('.schematic-svg');
+ await expect(svg).toHaveAttribute('data-schematic-route-mode','manual-labels');
+ await page.locator('#schematic-layout-x').fill('1000');
+ await page.locator('#schematic-layout-y').fill('600');
+ await page.locator('[data-action="schematic-layout-move"]').click();
+ const moved=await saved();
+ expect(moved.parts.find((p:{id:string})=>p.id==='r1').schematicPosition).toEqual({x:1000,y:600});
+ expect(moved.parts.map(({schematicPosition,...p}:any)=>p)).toEqual(initial.parts);
+ expect(moved.wires).toEqual(initial.wires);
+ await page.reload();
+ await page.locator('#tab-schematic').click();
+ await expect(svg).toHaveAttribute('data-schematic-route-mode','manual-labels');
+ await page.locator('[data-action="schematic-layout-toggle"]').click();
+ await expect(svg).not.toHaveAttribute('data-schematic-route-mode','manual-labels');
+ expect(await saved()).toEqual(initial);
+ await page.locator('#tab-circuit').click();
+ await page.locator('.topbar [data-action="undo"]').click();
+ expect(await saved()).toEqual(moved);
+});
