@@ -356,3 +356,13 @@ header input[readonly]{color:#788d95}
 #scene .wire.net-inspected{filter:drop-shadow(0 0 3px #c37b0e) drop-shadow(0 0 2px #c37b0e)}
 #scene .pin.net-inspected{stroke:#b96b00;stroke-width:2.6;fill:#ffe3a0}
 .bottom .net-inspection-clear{border-color:#dbad62;background:#fff5df;color:#855006;white-space:nowrap}
+
+/* Explicit schematic edits use ordinary form controls, separate from the SVG/export. */
+.schematic-connect{flex:none;border:1px solid #d4e3e6;border-radius:7px;padding:7px 10px;background:white;font-size:12px}
+.schematic-connect summary{cursor:pointer;font-weight:700;color:#176e68}
+.schematic-connect p{margin:6px 0;color:#526f7b;line-height:1.5}
+.schematic-connect-fields{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.schematic-connect-fields label{display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 190px}
+.schematic-connect-fields select{min-width:0;flex:1;padding:5px;border:1px solid #c7dbe0;border-radius:6px;background:white;color:#294b58}
+.schematic-connect-fields button{border:1px solid #0b958d;border-radius:6px;padding:7px 11px;background:#0b958d;color:white}
+#schematic-connect-status:empty{display:none}

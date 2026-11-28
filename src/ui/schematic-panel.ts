@@ -107,7 +107,19 @@ export function schematicSvg(result:SchematicDiagram):string {
    links+body+nets+empty+'</svg>';
 }
 
-function schematicBody(result:SchematicResult,zoom=1,interactive=false):string {
+function connectionEditor(result:SchematicDiagram,running:boolean):string {
+ const options='<option value="">选择引脚</option>'+result.components.flatMap(c=>c.terminals.map(t=>
+   '<option value="'+escape(t.componentId+'::'+t.pinId)+'">'+
+    escape(c.reference+' · '+c.label+' · '+t.pinId+' · '+(t.netId??'NC'))+'</option>')).join('');
+ const disabled=running||result.components.reduce((n,c)=>n+c.terminals.length,0)<2;
+ return '<details class="schematic-connect"><summary>连接器件引脚</summary>'+
+   '<p>选择两个真实器件端子并确认，将在电路工作台创建一根可撤销的实际导线。面包板接线仍在电路视图进行。</p>'+
+   '<div class="schematic-connect-fields"><label>起点 <select id="schematic-connect-from" '+(disabled?'disabled':'')+'>'+options+'</select></label>'+
+   '<label>终点 <select id="schematic-connect-to" '+(disabled?'disabled':'')+'>'+options+'</select></label>'+
+   '<button type="button" data-action="schematic-connect" '+(disabled?'disabled':'')+'>确认接线</button></div>'+
+   '<p id="schematic-connect-status" role="status">'+(running?'请先停止仿真。':disabled?'至少需要两个器件引脚。':'')+'</p></details>';
+}
+function schematicBody(result:SchematicResult,zoom=1,interactive=false,running=false):string {
  const scale=Number.isFinite(zoom)?Math.max(0.5,Math.min(2,zoom)):1;
  const branches=result.ok?schematicBranches(result):null;
  const nested=result.ok&&!branches?nestedSchematic(result):null;
@@ -123,7 +135,7 @@ function schematicBody(result:SchematicResult,zoom=1,interactive=false):string {
    '<span>实际导线 <b>'+result.wireCount+'</b></span>'+
    '<span>插孔接触 <b>'+result.insertionCount+'</b></span></div>'+
    '<div class="schematic-view-toolbar" role="group" aria-label="原理图缩放">'+
-   '<span>只读原理图 · '+(branches?'拓扑串并联布局':nested?'多级串并联布局':bridge?'桥式拓扑布局':layered?'通用分层布局':ports?'多引脚网络布局':routeInfo?.mode==='orthogonal'?'自动正交布线':'网络编号模式')+'</span>'+
+   '<span>'+(interactive?'原理图 · ':'只读原理图 · ')+(branches?'拓扑串并联布局':nested?'多级串并联布局':bridge?'桥式拓扑布局':layered?'通用分层布局':ports?'多引脚网络布局':routeInfo?.mode==='orthogonal'?'自动正交布线':'网络编号模式')+'</span>'+
    '<button data-action="schematic-zoom-out" aria-label="缩小原理图" '+(scale<=0.5?'disabled':'')+'>−</button>'+
    '<output aria-label="原理图缩放比例">'+Math.round(scale*100)+'%</output>'+
    '<button data-action="schematic-zoom-in" aria-label="放大原理图" '+(scale>=2?'disabled':'')+'>＋</button>'+
@@ -139,6 +151,7 @@ function schematicBody(result:SchematicResult,zoom=1,interactive=false):string {
        escape(c.reference+' · '+c.label+' · '+c.id)+'</option>').join('')+
      '</select></label><button type="button" data-action="schematic-locate-part" disabled>在电路中定位</button>':'')+
    '</div>'+
+   (interactive?connectionEditor(result,running):'')+
    '<div class="schematic-scroll"><div class="schematic-sheet" style="width:'+Math.round(sheet!.width*scale)+'px;height:'+Math.round(sheet!.height*scale)+'px">'+schematicSvg(result)+'</div></div>'+
    '<p class="schematic-net-summary" role="status" hidden></p>'+
    (routeInfo?.reason?'<p class="schematic-warning">'+escape(routeInfo.reason)+'</p>':'')+
@@ -162,13 +175,13 @@ export function renderSchematicPanel(result:SchematicResult,zoom=1):string {
    '<button data-action="schematic-export" '+(!result.ok?'disabled':'')+'>导出 SVG</button></div></section>';
 }
 
-/** Primary editor-integrated read-only view; shares netlist, routes, zoom and export. */
-export function renderSchematicWorkspace(result:SchematicResult,zoom=1):string {
+/** Integrated projection with explicit terminal-to-terminal editing. */
+export function renderSchematicWorkspace(result:SchematicResult,zoom=1,running=false):string {
  return '<section class="schematic-workspace read-only-workspace" aria-labelledby="inline-schematic-title">'+
    '<div class="schematic-heading"><div><h2 id="inline-schematic-title">原理图 · Schematic</h2>'+
    '<p>根据当前电路的真实引脚与连接自动生成，切换视图不会改动工程</p></div>'+
    '<button type="button" data-action="view-circuit">返回电路</button></div>'+
-   schematicBody(result,zoom,true)+
+   schematicBody(result,zoom,true,running)+
    '<div class="schematic-actions"><button type="button" data-action="view-circuit">电路视图</button>'+
    '<button type="button" data-action="schematic-export" '+(!result.ok?'disabled':'')+'>导出 SVG</button></div></section>';
 }
