@@ -1562,9 +1562,11 @@ function handleClick(e:CanvasClick){
    const status=app.querySelector<HTMLElement>('#schematic-wire-status');
    if(!picker||!side||!target||!status||picker.disabled)break;
    const removing=a.dataset.action==='schematic-wire-delete';
-   if(!removing&&(side.disabled||target.disabled||!(side.value==='from'||side.value==='to')))break;
+   const direction=side.value;
+   if(direction!=='from'&&direction!=='to')break;
+   if(!removing&&(side.disabled||target.disabled))break;
    const result=removing?deleteSchematicWire(project,picker.value):
-     reconnectSchematicWire(project,picker.value,side.value,target.value);
+     reconnectSchematicWire(project,picker.value,direction,target.value);
    if(!result.ok){status.textContent=result.reason;return;}
    const before=copy();project=result.project;
    schematicFocusNet='';schematicFocusPart='';
