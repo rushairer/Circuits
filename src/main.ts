@@ -84,6 +84,7 @@ let bomOpen=false;
 let schematicOpen=false;
 let schematicZoom=1;
 let schematicFocusNet='';
+let schematicFocusPart=''; // Navigation only, not project or history state.
 /** Not serialized to Project or its undo history. */
 let workspaceView:WorkspaceView='circuit';
 let scopeCapacitorId='';
@@ -1042,13 +1043,50 @@ function applySchematicFocus(){
    label.textContent=focus?text.slice(0,170)+(text.length>170?'…':''):'';
  }
 }
+/** Stable component identity shared by all schematic layouts. */
+function applySchematicPartFocus(reveal=false){
+ const panel=app.querySelector<HTMLElement>('.schematic-workspace');
+ const picker=panel?.querySelector<HTMLSelectElement>('#schematic-part-focus');
+ const locate=panel?.querySelector<HTMLButtonElement>('[data-action="schematic-locate-part"]');
+ if(!panel||!picker||!locate)return;
+ const nodes=Array.from(panel.querySelectorAll<SVGGElement>('.sch-component[data-schematic-part]'));
+ const selected=nodes.find(node=>node.getAttribute('data-schematic-part')===schematicFocusPart);
+ if(!selected)schematicFocusPart='';
+ picker.value=schematicFocusPart;
+ locate.disabled=!selected;
+ for(const node of nodes)node.classList.toggle('sch-part-focused',node===selected);
+ const scroll=panel.querySelector<HTMLElement>('.schematic-scroll');
+ if(reveal&&selected&&scroll){
+   const item=selected.getBoundingClientRect(),viewport=scroll.getBoundingClientRect();
+   scroll.scrollLeft+=(item.left+item.width/2)-(viewport.left+viewport.width/2);
+   scroll.scrollTop+=(item.top+item.height/2)-(viewport.top+viewport.height/2);
+ }
+}
+function locateSchematicPart(){
+ if(workspaceView!=='schematic'||!schematicFocusPart)return;
+ const part=project.parts.find(p=>p.id===schematicFocusPart&&p.kind!=='breadboard');
+ if(!part)return;
+ // Explicit navigation only: preserve simulation, project and history.
+ zoom=Math.min(zoom,fitCircuit([part]).zoom);
+ const [w,h]=size[part.kind];
+ panX=550-(part.x+w/2)*zoom;panY=400-(part.y+h/2)*zoom;
+ selectedIds=new Set([part.id]);selectedWireIds.clear();
+ selection=part.id;selectedNoteId=null;selectedBend=null;wirePickCycle=null;connectionNotice='';
+ activateWorkspaceView('circuit');
+ Array.from(app.querySelectorAll<SVGGElement>('.item[data-part]'))
+   .find(node=>node.getAttribute('data-part')===part.id)?.focus({preventScroll:true});
+}
 function activateWorkspaceView(view:WorkspaceView){
  if(workspaceView===view)return;
  pointerInput.cancel();clearWireDraft();notePlacement=false;scopeOpen=false;
  bomOpen=false;schematicOpen=false;showProjects=false;showExamples=false;showCode=false;
  workspaceView=view;
- if(view==='schematic'){schematicZoom=1;schematicFocusNet='';}
+ if(view==='schematic'){
+   schematicZoom=1;schematicFocusNet='';
+   schematicFocusPart=selectedIds.size===1?([...selectedIds][0]??''):'';
+ }
  render();
+ if(view==='schematic')applySchematicPartFocus(true);
  app.querySelector<HTMLElement>('#tab-'+view)?.focus();
 }
 function render(){
@@ -1110,6 +1148,7 @@ function renderImpl(){
  syncWireViewport();
  positionQuickProperties();
  applySchematicFocus();
+ applySchematicPartFocus();
 }
 window.addEventListener('resize',()=>{
  syncWireViewport();
@@ -1257,6 +1296,17 @@ function handleClick(e:CanvasClick){
  }
  ignoredClick=null;
  const t=e.target as Element;
+ if(workspaceView==='schematic'&&t.closest('.schematic-workspace .schematic-svg')){
+   const part=t.closest<SVGGElement>('.sch-component[data-schematic-part]');
+   if(part){
+     schematicFocusPart=part.getAttribute('data-schematic-part')??'';
+     applySchematicPartFocus();
+   }else{
+     const net=t.closest<SVGGElement>('.sch-net[data-schematic-net]');
+     if(net){schematicFocusNet=net.getAttribute('data-schematic-net')??'';applySchematicFocus();}
+   }
+   return;
+ }
  if(notePlacement&&t.closest('#board')){
    const point=canvasPoint(e.clientX,e.clientY);
    if(point)placeNoteAt(point);
@@ -1436,6 +1486,7 @@ function handleClick(e:CanvasClick){
    app.querySelector<HTMLElement>('.schematic-dialog [data-action="schematic-close"]')?.focus();
    break;
  }
+ case 'schematic-locate-part':locateSchematicPart();break;
  case 'schematic-zoom-in':
  case 'schematic-zoom-out':
  case 'schematic-zoom-reset':{
@@ -1583,6 +1634,9 @@ app.addEventListener('change',async e=>{
    original.dispatchEvent(new Event('change',{bubbles:true}));
    app.querySelector<HTMLElement>('[data-quick-field="'+quickField+'"]')?.focus();
    return;
+ }
+ if(t.id==='schematic-part-focus'&&workspaceView==='schematic'){
+   schematicFocusPart=t.value;applySchematicPartFocus(true);return;
  }
  if(t.id==='schematic-net-focus'&&(schematicOpen||workspaceView==='schematic')){
    schematicFocusNet=t.value;

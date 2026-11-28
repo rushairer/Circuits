@@ -107,7 +107,7 @@ export function schematicSvg(result:SchematicDiagram):string {
    links+body+nets+empty+'</svg>';
 }
 
-function schematicBody(result:SchematicResult,zoom=1):string {
+function schematicBody(result:SchematicResult,zoom=1,interactive=false):string {
  const scale=Number.isFinite(zoom)?Math.max(0.5,Math.min(2,zoom)):1;
  const branches=result.ok?schematicBranches(result):null;
  const nested=result.ok&&!branches?nestedSchematic(result):null;
@@ -132,7 +132,12 @@ function schematicBody(result:SchematicResult,zoom=1):string {
    '<option value="">全部网络</option>'+
    result.nets.map(net=>'<option value="'+escape(net.id)+'">'+escape(net.id)+' · '+
      (net.endpointKeys.length+net.boardContacts.length)+' 接点</option>').join('')+
-   '</select></label></div>'+
+   '</select></label>'+
+   (interactive?'<label class="schematic-net-filter">元件 <select id="schematic-part-focus" aria-label="定位原理图元件">'+
+     '<option value="">选择元件</option>'+result.components.map(c=>'<option value="'+escape(c.id)+'">'+
+       escape(c.reference+' · '+c.label+' · '+c.id)+'</option>').join('')+
+     '</select></label><button type="button" data-action="schematic-locate-part" disabled>在电路中定位</button>':'')+
+   '</div>'+
    '<div class="schematic-scroll"><div class="schematic-sheet" style="width:'+Math.round(sheet!.width*scale)+'px;height:'+Math.round(sheet!.height*scale)+'px">'+schematicSvg(result)+'</div></div>'+
    '<p class="schematic-net-summary" role="status" hidden></p>'+
    (routeInfo?.reason?'<p class="schematic-warning">'+escape(routeInfo.reason)+'</p>':'')+
@@ -162,7 +167,7 @@ export function renderSchematicWorkspace(result:SchematicResult,zoom=1):string {
    '<div class="schematic-heading"><div><h2 id="inline-schematic-title">原理图 · Schematic</h2>'+
    '<p>根据当前电路的真实引脚与连接自动生成，切换视图不会改动工程</p></div>'+
    '<button type="button" data-action="view-circuit">返回电路</button></div>'+
-   schematicBody(result,zoom)+
+   schematicBody(result,zoom,true)+
    '<div class="schematic-actions"><button type="button" data-action="view-circuit">电路视图</button>'+
    '<button type="button" data-action="schematic-export" '+(!result.ok?'disabled':'')+'>导出 SVG</button></div></section>';
 }

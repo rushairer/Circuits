@@ -413,3 +413,47 @@ test('compact mixed-port labels retain bounded SVG viewports at browser zoom',as
  await page.locator('#tab-circuit').click();
  expect(await saved(page)).toBe(before);
 });
+
+test('inline schematic component navigation keeps selection and camera linked without editing',async({page})=>{
+ await page.goto('/');
+ const initial=await saved(page);
+ await page.locator('.item[data-part="r1"]').click();
+ const undo=await page.locator('[data-action="undo"]').isDisabled();
+ await page.locator('#tab-schematic').click();
+ const picker=page.locator('#schematic-part-focus'),svg=page.locator('.schematic-svg');
+ const locate=page.locator('[data-action="schematic-locate-part"]');
+ await expect(picker).toHaveValue('r1');
+ await expect(svg.locator('[data-schematic-part="r1"]')).toHaveClass(/sch-part-focused/);
+ const other=svg.locator('.sch-component:not([data-schematic-part="r1"])').first();
+ const id=await other.getAttribute('data-schematic-part');
+ expect(id).toBeTruthy();
+ await other.locator('.sch-card').click({position:{x:10,y:10}});
+ await expect(picker).toHaveValue(id!);
+ await expect(svg.locator('.sch-part-focused')).toHaveCount(1);
+ await page.locator('.schematic-workspace [data-action="schematic-zoom-in"]').click();
+ await expect(picker).toHaveValue(id!);
+ await picker.selectOption('r1');
+ const download=page.waitForEvent('download');
+ await page.locator('.schematic-workspace [data-action="schematic-export"]').click();
+ const source=await readFile((await (await download).path())!,'utf8');
+ expect(source).not.toContain('sch-part-focused');
+ await locate.click();
+ await expect(page.locator('#tab-circuit')).toHaveAttribute('aria-selected','true');
+ const part=page.locator('.item[data-part="r1"]');
+ await expect(part).toHaveAttribute('aria-pressed','true');
+ await expect(part).toBeFocused();
+ const center=await part.evaluate(node=>{
+   const scene=node.closest('#scene') as unknown as SVGGElement;
+   const point=new DOMPoint(500,245).matrixTransform(scene.transform.baseVal.consolidate()!.matrix);
+   return {x:point.x,y:point.y};
+ });
+ expect(center.x).toBeCloseTo(550);expect(center.y).toBeCloseTo(400);
+ expect(await page.locator('[data-action="undo"]').isDisabled()).toBe(undo);
+ expect(await saved(page)).toBe(initial);
+ await page.locator('#tab-schematic').click();
+ await picker.selectOption('');
+ await expect(locate).toBeDisabled();
+ await page.locator('#tab-circuit').click();
+ await expect(part).toHaveAttribute('aria-pressed','true');
+ expect(await saved(page)).toBe(initial);
+});

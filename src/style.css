@@ -347,3 +347,7 @@ header input[readonly]{color:#788d95}
 
 /* Offscreen plain wire paint and hit targets are culled together, without removing nodes. */
 #scene .wire[data-viewport-culled],#scene .wire-hit[data-viewport-culled]{display:none}
+
+/* Inline-only navigation: export markup remains a complete standalone projection. */
+.schematic-workspace .sch-component,.schematic-workspace .sch-net{cursor:pointer}
+.schematic-workspace .sch-part-focused{filter:drop-shadow(0 0 3px #159f91)}
