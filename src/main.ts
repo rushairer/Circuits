@@ -28,6 +28,7 @@ import { createBom, bomCSV } from './core/bom.js';
 import { renderBomPanel,renderBomWorkspace } from './ui/bom-panel.js';
 import { createSchematic } from './core/schematic.js';
 import { connectSchematicTerminals } from './core/schematic-edit.js';
+import { syncSchematicTerminalPicker,pickSchematicTerminal,clearSchematicTerminalPicker,snapshotSchematicTerminalPicker,restoreSchematicTerminalPicker } from './ui/schematic-terminal-picker.js';
 import { schematicNetLocation, type SchematicNetLocation } from './core/schematic-location.js';
 import { renderSchematicPanel,renderSchematicWorkspace,schematicSvg } from './ui/schematic-panel.js';
 import { renderWorkspaceTabs,renderReadonlyInspector,type WorkspaceView } from './ui/workspace-views.js';
@@ -1188,6 +1189,7 @@ function renderImpl(){
  positionQuickProperties();
  applySchematicFocus();
  applySchematicPartFocus();
+ syncSchematicTerminalPicker(app);
  applyCircuitNetFocus();
 }
 window.addEventListener('resize',()=>{
@@ -1337,6 +1339,7 @@ function handleClick(e:CanvasClick){
  ignoredClick=null;
  const t=e.target as Element;
  if(workspaceView==='schematic'&&t.closest('.schematic-workspace .schematic-svg')){
+   if(pickSchematicTerminal(app,t))return;
    const part=t.closest<SVGGElement>('.sch-component[data-schematic-part]');
    if(part){
      schematicFocusPart=part.getAttribute('data-schematic-part')??'';
@@ -1526,6 +1529,7 @@ function handleClick(e:CanvasClick){
    app.querySelector<HTMLElement>('.schematic-dialog [data-action="schematic-close"]')?.focus();
    break;
  }
+ case 'schematic-connect-clear':clearSchematicTerminalPicker(app);break;
  case 'schematic-connect':{
    if(workspaceView!=='schematic'||isRunning)break;
    const from=app.querySelector<HTMLSelectElement>('#schematic-connect-from');
@@ -1541,6 +1545,7 @@ function handleClick(e:CanvasClick){
    commit(before);
    const editor=app.querySelector<HTMLDetailsElement>('.schematic-connect');
    if(editor)editor.open=true;
+   syncSchematicTerminalPicker(app);
    const status=app.querySelector<HTMLElement>('#schematic-connect-status');
    if(status)status.textContent='已创建实际导线。可返回电路视图撤销或修改。';
    app.querySelector<HTMLSelectElement>('#schematic-connect-from')?.focus({preventScroll:true});
@@ -1556,9 +1561,11 @@ function handleClick(e:CanvasClick){
    const action=a.dataset.action;
    const previous=app.querySelector<HTMLElement>('.schematic-scroll');
    const ratio=previous?.scrollLeft??0, top=previous?.scrollTop??0;
+   const draft=snapshotSchematicTerminalPicker(app);
    schematicZoom=action==='schematic-zoom-reset'?1:
      Math.max(0.5,Math.min(2,Math.round((schematicZoom+(action==='schematic-zoom-in'?0.25:-0.25))*100)/100));
    render();
+   restoreSchematicTerminalPicker(app,draft);
    const next=app.querySelector<HTMLElement>('.schematic-scroll');
    if(next){next.scrollLeft=ratio;next.scrollTop=top}
    app.querySelector<HTMLElement>('[data-action="'+action+'"]')?.focus();
@@ -1599,6 +1606,13 @@ function handleClick(e:CanvasClick){
  case 'import':app.querySelector<HTMLInputElement>('#file')?.click();break}
 }
 app.addEventListener('click',handleClick);
+app.addEventListener('toggle',e=>{
+ const editor=e.target;
+ if(editor instanceof HTMLDetailsElement&&editor.matches('.schematic-workspace .schematic-connect')){
+   if(!editor.open)clearSchematicTerminalPicker(app);
+   syncSchematicTerminalPicker(app);
+ }
+},true);
 app.addEventListener('input',e=>{
  const t=e.target as HTMLInputElement;
  if(t.id==='note-text'&&selectedNoteId){
@@ -1696,6 +1710,9 @@ app.addEventListener('change',async e=>{
    original.dispatchEvent(new Event('change',{bubbles:true}));
    app.querySelector<HTMLElement>('[data-quick-field="'+quickField+'"]')?.focus();
    return;
+ }
+ if((t.id==='schematic-connect-from'||t.id==='schematic-connect-to')&&workspaceView==='schematic'){
+   syncSchematicTerminalPicker(app);return;
  }
  if(t.id==='schematic-part-focus'&&workspaceView==='schematic'){
    schematicFocusPart=t.value;applySchematicPartFocus(true);return;

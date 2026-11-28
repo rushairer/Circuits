@@ -113,10 +113,11 @@ function connectionEditor(result:SchematicDiagram,running:boolean):string {
     escape(c.reference+' · '+c.label+' · '+t.pinId+' · '+(t.netId??'NC'))+'</option>')).join('');
  const disabled=running||result.components.reduce((n,c)=>n+c.terminals.length,0)<2;
  return '<details class="schematic-connect"><summary>连接器件引脚</summary>'+
-   '<p>选择两个真实器件端子并确认，将在电路工作台创建一根可撤销的实际导线。面包板接线仍在电路视图进行。</p>'+
+   '<p>点击图中的圆形引脚标记依次选择起点与终点，也可使用下拉列表。确认后才创建实际导线；收起面板可取消选择。面包板接线仍在电路视图进行。</p>'+
    '<div class="schematic-connect-fields"><label>起点 <select id="schematic-connect-from" '+(disabled?'disabled':'')+'>'+options+'</select></label>'+
    '<label>终点 <select id="schematic-connect-to" '+(disabled?'disabled':'')+'>'+options+'</select></label>'+
-   '<button type="button" data-action="schematic-connect" '+(disabled?'disabled':'')+'>确认接线</button></div>'+
+   '<button type="button" data-action="schematic-connect" '+(disabled?'disabled':'')+'>确认接线</button>'+
+   '<button type="button" class="schematic-connect-clear" data-action="schematic-connect-clear" '+(disabled?'disabled':'')+'>清除选择</button></div>'+
    '<p id="schematic-connect-status" role="status">'+(running?'请先停止仿真。':disabled?'至少需要两个器件引脚。':'')+'</p></details>';
 }
 function schematicBody(result:SchematicResult,zoom=1,interactive=false,running=false):string {

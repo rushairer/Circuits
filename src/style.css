@@ -366,3 +366,11 @@ header input[readonly]{color:#788d95}
 .schematic-connect-fields select{min-width:0;flex:1;padding:5px;border:1px solid #c7dbe0;border-radius:6px;background:white;color:#294b58}
 .schematic-connect-fields button{border:1px solid #0b958d;border-radius:6px;padding:7px 11px;background:#0b958d;color:white}
 #schematic-connect-status:empty{display:none}
+
+/* Live terminal-picking affordances are scoped to the inline edit mode. */
+.schematic-workspace .sch-terminal-picker{fill:#fff;stroke:#148e84;stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:all;cursor:crosshair}
+.schematic-workspace .sch-terminal-picker[data-pick-state="from"]{fill:#148e84;stroke:#fff;stroke-width:3}
+.schematic-workspace .sch-terminal-picker[data-pick-state="to"]{fill:#347bc5;stroke:#fff;stroke-width:3}
+.schematic-workspace .sch-terminal-picker:hover{stroke:#c37b0e;stroke-width:3}
+.schematic-workspace .schematic-svg[data-schematic-picking] .sch-terminal.sch-dimmed{opacity:1!important}
+.schematic-connect-fields .schematic-connect-clear{background:#fff;color:#176e68;border-color:#c7dbe0}

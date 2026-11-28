@@ -47,3 +47,68 @@ test('schematic connection is disabled while simulation runs and absent from leg
  await expect(page.locator('.schematic-dialog')).toBeVisible();
  await expect(page.locator('.schematic-connect')).toHaveCount(0);
 });
+
+test('visual terminal picking is a cancellable draft, survives zoom and commits through canonical editor',async({page})=>{
+ await page.goto('/');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await read();
+ await page.locator('#tab-schematic').click();
+ const svg=page.locator('.schematic-svg'),editor=page.locator('.schematic-connect');
+ const from=page.locator('#schematic-connect-from'),to=page.locator('#schematic-connect-to');
+ const source=svg.locator('[data-terminal="a1::d13"] .sch-terminal-picker');
+ const target=svg.locator('[data-terminal="r1::a"] .sch-terminal-picker');
+ await expect(svg.locator('.sch-terminal-picker')).toHaveCount(0);
+ await editor.locator('summary').click();
+ await expect(source).toBeVisible();await source.click();
+ await expect(from).toHaveValue('a1::d13');
+ await expect(source).toHaveAttribute('data-pick-state','from');
+ await target.click();await expect(to).toHaveValue('r1::a');
+ await expect(target).toHaveAttribute('data-pick-state','to');
+ expect(await read()).toEqual(before);
+ await page.locator('.schematic-workspace [data-action="schematic-zoom-in"]').click();
+ await expect(from).toHaveValue('a1::d13');await expect(to).toHaveValue('r1::a');
+ await expect(source).toHaveAttribute('data-pick-state','from');
+ await editor.locator('summary').click();
+ await expect(svg.locator('.sch-terminal-picker')).toHaveCount(0);
+ await editor.locator('summary').click();
+ await expect(from).toHaveValue('');await expect(to).toHaveValue('');
+ await source.click();await target.click();
+ await page.locator('[data-action="schematic-connect-clear"]').click();
+ await expect(from).toHaveValue('');await expect(to).toHaveValue('');
+ await source.click();await to.selectOption('r1::a');
+ await expect(target).toHaveAttribute('data-pick-state','to');
+ const dl=page.waitForEvent('download');
+ await page.locator('.schematic-workspace [data-action="schematic-export"]').click();
+ const {readFile}=await import('node:fs/promises');
+ const content=await readFile((await (await dl).path())!,'utf8');
+ expect(content).not.toContain('sch-terminal-picker');
+ expect(content).not.toContain('data-schematic-picking');
+ await page.locator('[data-action="schematic-connect"]').click();
+ await expect(page.locator('#schematic-connect-status')).toContainText('已创建实际导线');
+ const after=await read();
+ expect(after.wires).toHaveLength(before.wires.length+1);
+ expect(after.wires.at(-1).from).toEqual({componentId:'a1',pinId:'d13'});
+ expect(after.wires.at(-1).to).toEqual({componentId:'r1',pinId:'a'});
+ await page.locator('#tab-circuit').click();
+ await page.locator('.topbar [data-action="undo"]').click();
+ expect(await read()).toEqual(before);
+});
+
+test('topology schematic marks actual symbol leads and disables pick mode while simulating',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'bat',kind:'battery',x:0,y:0,rotation:0,value:9},{id:'r',kind:'resistor',x:200,y:100,rotation:0,value:330}];
+ const wires=[{id:'w1',from:{componentId:'bat',pinId:'positive'},to:{componentId:'r',pinId:'a'},color:'#35b65d'},
+ {id:'w2',from:{componentId:'r',pinId:'b'},to:{componentId:'bat',pinId:'negative'},color:'#35b65d'}];
+ await page.locator('#file').setInputFiles({name:'pick-branches.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Pick branches',parts,wires,code:''}))});
+ await page.locator('#tab-schematic').click();
+ const svg=page.locator('.schematic-svg');
+ await expect(svg).toHaveAttribute('data-schematic-route-mode','branches');
+ await page.locator('.schematic-connect summary').click();
+ await expect(svg.locator('.sch-terminal-picker')).toHaveCount(4);
+ const marker=svg.locator('[data-terminal="r::a"] .sch-terminal-picker');
+ await marker.click();await expect(page.locator('#schematic-connect-from')).toHaveValue('r::a');
+ await page.locator('[data-action="run"]').click();
+ await page.locator('.schematic-connect summary').click();
+ await expect(svg.locator('.sch-terminal-picker')).toHaveCount(0);
+ await expect(page.locator('[data-action="schematic-connect"]')).toBeDisabled();
+});
