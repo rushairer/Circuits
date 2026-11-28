@@ -159,3 +159,43 @@ test('physical wire editing cannot change a running simulation or the legacy sch
  await page.locator('[data-action="schematic-open"]').click();
  await expect(page.locator('.schematic-wire-editor')).toHaveCount(0);
 });
+
+test('schematic marker drag previews and stages a connection without changing the project until confirmation',async({page})=>{
+ await page.goto('/');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await read();
+ await page.locator('#tab-schematic').click();
+ await page.locator('.schematic-connect summary').click();
+ const from=page.locator('#schematic-connect-from'),to=page.locator('#schematic-connect-to');
+ const source=page.locator('[data-terminal="a1::d13"] .sch-terminal-picker');
+ const target=page.locator('[data-terminal="r1::a"] .sch-terminal-picker');
+ const preview=page.locator('.sch-terminal-drag-preview');
+ // Both pins must be simultaneously visible in the scroll viewport.
+ await page.locator('[data-action="schematic-zoom-out"]').click();
+ await page.locator('[data-action="schematic-zoom-out"]').click();
+ await source.scrollIntoViewIfNeeded();await target.scrollIntoViewIfNeeded();
+ const a=await source.boundingBox(),b=await target.boundingBox();
+ expect(a).not.toBeNull();expect(b).not.toBeNull();
+ const start={x:a!.x+a!.width/2,y:a!.y+a!.height/2},end={x:b!.x+b!.width/2,y:b!.y+b!.height/2};
+ await page.mouse.move(start.x,start.y);await page.mouse.down();
+ await page.mouse.move(end.x,end.y,{steps:6});
+ await expect(preview).toHaveCount(1);
+ await expect(preview).toHaveAttribute('data-target-acquired','');
+ expect(await read()).toEqual(before);
+ await page.keyboard.press('Escape');await page.mouse.up();
+ await expect(preview).toHaveCount(0);
+ await expect(from).toHaveValue('');await expect(to).toHaveValue('');
+ expect(await read()).toEqual(before);
+ await page.mouse.move(start.x,start.y);await page.mouse.down();
+ await page.mouse.move(end.x,end.y,{steps:6});await page.mouse.up();
+ await expect(preview).toHaveCount(0);
+ await expect(from).toHaveValue('a1::d13');await expect(to).toHaveValue('r1::a');
+ expect(await read()).toEqual(before);
+ await page.locator('[data-action="schematic-connect"]').click();
+ await expect(page.locator('#schematic-connect-status')).toContainText('已创建实际导线');
+ const after=await read();expect(after.wires).toHaveLength(before.wires.length+1);
+ expect(after.wires.at(-1).from).toEqual({componentId:'a1',pinId:'d13'});
+ expect(after.wires.at(-1).to).toEqual({componentId:'r1',pinId:'a'});
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();
+ expect(await read()).toEqual(before);
+});

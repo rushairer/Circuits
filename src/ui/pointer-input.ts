@@ -19,6 +19,7 @@ interface Hooks {
   up(e: CanvasPointer): void;
   tap(e: CanvasClick): void;
   cancel(reason: CancelReason): void;
+  additionalCanvasTarget?(target: Element): boolean;
 }
 
 /**
@@ -30,7 +31,7 @@ export function bindCanvasPointers(root: HTMLElement, hooks: Hooks) {
   const session = new PointerSession();
   const captures = new Set<number>();
   const clicks = new Map<number, {x:number; y:number; until:number}>();
-  const onCanvas = (target: Element) => root.contains(target) && !!target.closest('#board');
+  const onCanvas = (target: Element) => root.contains(target) && (!!target.closest('#board') || !!hooks.additionalCanvasTarget?.(target));
   const targetAt = (e: PointerEvent): Element =>
     document.elementFromPoint(e.clientX, e.clientY) ?? root;
   const input = (e: PointerEvent, target: Element, dragged = false): CanvasPointer => ({

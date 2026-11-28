@@ -29,7 +29,7 @@ import { renderBomPanel,renderBomWorkspace } from './ui/bom-panel.js';
 import { createSchematic } from './core/schematic.js';
 import { connectSchematicTerminals,deleteSchematicWire,reconnectSchematicWire } from './core/schematic-edit.js';
 import { renderSchematicWireEditor,syncSchematicWireEditor,snapshotSchematicWireEditor,restoreSchematicWireEditor } from './ui/schematic-wire-editor.js';
-import { syncSchematicTerminalPicker,pickSchematicTerminal,clearSchematicTerminalPicker,snapshotSchematicTerminalPicker,restoreSchematicTerminalPicker } from './ui/schematic-terminal-picker.js';
+import { syncSchematicTerminalPicker,pickSchematicTerminal,clearSchematicTerminalPicker,snapshotSchematicTerminalPicker,restoreSchematicTerminalPicker,createSchematicTerminalDrag } from './ui/schematic-terminal-picker.js';
 import { schematicNetLocation, type SchematicNetLocation } from './core/schematic-location.js';
 import { renderSchematicPanel,renderSchematicWorkspace,schematicSvg } from './ui/schematic-panel.js';
 import { renderWorkspaceTabs,renderReadonlyInspector,type WorkspaceView } from './ui/workspace-views.js';
@@ -50,6 +50,7 @@ import { translateComponents, removeComponents, rotateComponents, componentsWith
 import { appendConnection, reconnectEndpoint, nearestTerminal, identicalConnection, type TerminalHit } from './core/connections.js';
 import { reconcileInsertions, snapPartToBreadboard, suggestPalettePosition } from './core/placement.js';
 const app=document.querySelector<HTMLDivElement>('#app')!;
+const schematicTerminalDrag=createSchematicTerminalDrag(app);
 
 // Explicit opt-in for reproducible browser diagnostics; no project data,
 // telemetry uploads, persistent state or extra layout reads. Bound the
@@ -1135,6 +1136,7 @@ function render(){
  profileEditorPhase('render-total',renderImpl);
 }
 function renderImpl(){
+ schematicTerminalDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
  lastGpio=gpioFrame&&unoPreview?.ok&&unoPreview.d13Configured?analyzeGpioD13(project,gpioFrame.high):null;
  lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project):null;
@@ -1866,6 +1868,7 @@ app.addEventListener('wheel',e=>{
 },{passive:false});
 function handlePointerDown(e:CanvasPointer){
  ignoredClick=null;
+ if(schematicTerminalDrag.begin(e))return;
  const svg=app.querySelector<SVGSVGElement>('#board'),target=e.target as Element;
  // Pointer gestures must start inside the SVG, never on toolbar or inspector controls.
  if(!target.closest('#board'))return;
@@ -1946,6 +1949,7 @@ function handlePointerDown(e:CanvasPointer){
  render();
 }
 function handlePointerMove(e:CanvasPointer){
+ if(schematicTerminalDrag.move(e))return;
  const pointerTarget=e.target as Element;
  if(pointerTarget.closest?.('#board')){
    updatePinHover(pointerTarget,e.clientX,e.clientY);
@@ -2082,6 +2086,7 @@ function handlePointerMove(e:CanvasPointer){
  refreshScene();
 }
 function handlePointerUp(e:CanvasPointer){
+ if(schematicTerminalDrag.end(e))return;
  if(noteDrag){
    const d=noteDrag;noteDrag=null;
    ignoredClick={x:e.clientX,y:e.clientY,until:e.timeStamp+200};
@@ -2333,6 +2338,7 @@ window.addEventListener('keyup',e=>{
  if(e.key===' '){spaceHeld=false;app.querySelector('.canvas')?.classList.remove('pan-mode')}
 });
 function cancelCanvasGesture(){
+ schematicTerminalDrag.cancel();
  // Do not replace a native file input or an unfinished text edit on idle blur.
  if(!drag&&!noteDrag&&!notePlacement&&!bendDrag&&!segmentDrag&&!endpointDrag&&!marquee&&!panDrag&&!wireDrag&&!wiring&&!spaceHeld)return;
  // Roll back every preview, not just whole-wire segment edits. No save/commit.
@@ -2345,7 +2351,8 @@ function cancelCanvasGesture(){
 }
 const pointerInput=bindCanvasPointers(app,{
  down:handlePointerDown,move:handlePointerMove,up:handlePointerUp,tap:handleClick,
- cancel:cancelCanvasGesture
+ cancel:cancelCanvasGesture,
+ additionalCanvasTarget:target=>Boolean(target.closest('.schematic-workspace .sch-terminal-picker'))
 });
 // Persist the first demo or migrated workspace before browser tests and user edits.
 save();

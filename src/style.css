@@ -385,3 +385,9 @@ header input[readonly]{color:#788d95}
 .schematic-wire-editor button:disabled{cursor:default}
 .schematic-wire-editor :is(select,button,summary):focus-visible{outline:2px solid #159f91;outline-offset:2px}
 .schematic-wire-editor p{margin:8px 0;overflow-wrap:anywhere}
+
+/* A terminal drag is a provisional gesture, not a rendered electrical net. */
+.schematic-workspace .sch-terminal-picker{touch-action:none}
+.schematic-workspace .sch-terminal-drag-preview{fill:none;stroke:#148e84;stroke-width:2;stroke-dasharray:6 5;vector-effect:non-scaling-stroke;pointer-events:none;opacity:.85}
+.schematic-workspace .sch-terminal-drag-preview[data-target-acquired]{stroke:#347bc5}
+.schematic-workspace .sch-terminal-picker[data-drag-target]{stroke:#347bc5;stroke-width:4}
