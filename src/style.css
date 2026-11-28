@@ -374,3 +374,14 @@ header input[readonly]{color:#788d95}
 .schematic-workspace .sch-terminal-picker:hover{stroke:#c37b0e;stroke-width:3}
 .schematic-workspace .schematic-svg[data-schematic-picking] .sch-terminal.sch-dimmed{opacity:1!important}
 .schematic-connect-fields .schematic-connect-clear{background:#fff;color:#176e68;border-color:#c7dbe0}
+
+/* Explicit physical wire editing in the integrated schematic inspector. */
+.schematic-wire-editor{margin:12px 14px;padding:12px;border:1px solid #d3e2e5;border-radius:8px;background:#f8fbfc;font-size:12px;color:#486473;line-height:1.5}
+.schematic-wire-editor summary{cursor:pointer;font-weight:700;color:#176e68}
+.schematic-wire-editor label{display:flex;flex-direction:column;gap:4px;margin:10px 0}
+.schematic-wire-editor select,.schematic-wire-editor button{width:100%;min-width:0;padding:8px;border:1px solid #c7dbe0;border-radius:6px;background:#fff;color:#294958;font:inherit}
+.schematic-wire-editor [data-action="schematic-wire-delete"]{color:#a84940}
+.schematic-wire-editor [data-action="schematic-wire-reconnect"]{background:#e6f5f2;color:#14786f}
+.schematic-wire-editor button:disabled{cursor:default}
+.schematic-wire-editor :is(select,button,summary):focus-visible{outline:2px solid #159f91;outline-offset:2px}
+.schematic-wire-editor p{margin:8px 0;overflow-wrap:anywhere}
