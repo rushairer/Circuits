@@ -45,7 +45,13 @@ test('physical net highlights internally joined rail holes and clears after an a
  await expect(page.locator('.pin[data-part="bb"][data-pin="top-plus-11"]')).not.toHaveClass(/net-inspected/);
  await expect(page.locator('.wire[data-wire="w2"]')).not.toHaveClass(/net-inspected/);
  await page.locator('[data-action="select-all"]').click();
- await page.locator('[data-action="rotate"]').click();
+ // Both the toolbar and multi-selection inspector expose Rotate. Use the
+ // explicitly intended toolbar command rather than an ambiguous locator.
+ await page.locator('.topbar [data-action="rotate"]').click();
+ await expect.poll(()=>page.evaluate(()=>{
+   const saved=JSON.parse(localStorage.getItem('circuits-project')??'null');
+   return saved?.parts.map((part:{rotation:number})=>part.rotation);
+ })).toEqual([90,90,90]);
  await expect(page.locator('.net-inspected')).toHaveCount(0);
  await expect(page.locator('[data-action="clear-net-inspection"]')).toHaveCount(0);
 });
