@@ -6,10 +6,9 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   retries: process.env.CI ? 1 : 0,
   timeout: 30_000,
-  // Three engines plus bounded retries can exceed the old global cap after adding regressions.
-  // Full three-engine coverage now exceeds six minutes on shared runners.
-  // Keep each test's 30-second timeout and retries; only extend the suite cap.
-  globalTimeout: process.env.CI ? 720_000 : 180_000,
+  // Run 46019051588 exhausted the 720s suite budget in WebKit.
+  // Keep per-test timeouts, retries and all three engines unchanged.
+  globalTimeout: process.env.CI ? 1_200_000 : 180_000,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: 'http://127.0.0.1:4173',
