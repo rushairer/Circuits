@@ -50,7 +50,7 @@ import { translateComponents, removeComponents, rotateComponents, componentsWith
 import { appendConnection, reconnectEndpoint, nearestTerminal, identicalConnection, type TerminalHit } from './core/connections.js';
 import { reconcileInsertions, snapPartToBreadboard, suggestPalettePosition } from './core/placement.js';
 const app=document.querySelector<HTMLDivElement>('#app')!;
-const schematicTerminalDrag=createSchematicTerminalDrag(app);
+const schematicTerminalDrag=createSchematicTerminalDrag(app,commitSchematicConnection);
 
 // Explicit opt-in for reproducible browser diagnostics; no project data,
 // telemetry uploads, persistent state or extra layout reads. Bound the
@@ -1336,6 +1336,27 @@ function deleteSelection(){
  selectedIds.clear();selectedWireIds.clear();selection=null;selectedBend=null;commit(before);
 }
 function download(text:string,name:string){const url=URL.createObjectURL(new Blob([text]));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+/** A direct terminal drop and the explicit form share exactly one validated
+ * project mutation, history entry and render. A rejected drop does not
+ * replace the previous form draft or its selected markers. */
+function commitSchematicConnection(from:string,to:string,focusForm=false):void {
+ if(workspaceView!=='schematic'||isRunning)return;
+ const message=app.querySelector<HTMLElement>('#schematic-connect-status');
+ if(!message)return;
+ const result=connectSchematicTerminals(project,from,to,uid(),activeWireColor,activeWireType);
+ if(!result.ok){message.textContent=result.reason;return;}
+ const before=copy();
+ project=result.project;
+ // N labels can be renumbered by the merge; never retain a stale net ID.
+ schematicFocusNet='';schematicFocusPart='';
+ commit(before);
+ const editor=app.querySelector<HTMLDetailsElement>('.schematic-connect');
+ if(editor)editor.open=true;
+ syncSchematicTerminalPicker(app);
+ const status=app.querySelector<HTMLElement>('#schematic-connect-status');
+ if(status)status.textContent='已创建实际导线。可返回电路视图撤销或修改。';
+ if(focusForm)app.querySelector<HTMLSelectElement>('#schematic-connect-from')?.focus({preventScroll:true});
+}
 function handleClick(e:CanvasClick){
  if(ignoredClick&&e.timeStamp<ignoredClick.until&&Math.hypot(e.clientX-ignoredClick.x,e.clientY-ignoredClick.y)<4){
    ignoredClick=null;return;
@@ -1535,24 +1556,9 @@ function handleClick(e:CanvasClick){
  }
  case 'schematic-connect-clear':clearSchematicTerminalPicker(app);break;
  case 'schematic-connect':{
-   if(workspaceView!=='schematic'||isRunning)break;
    const from=app.querySelector<HTMLSelectElement>('#schematic-connect-from');
    const to=app.querySelector<HTMLSelectElement>('#schematic-connect-to');
-   const message=app.querySelector<HTMLElement>('#schematic-connect-status');
-   if(!from||!to||!message)break;
-   const result=connectSchematicTerminals(project,from.value,to.value,uid(),activeWireColor,activeWireType);
-   if(!result.ok){message.textContent=result.reason;return;}
-   const before=copy();
-   project=result.project;
-   // N labels can be renumbered by the merge; never retain a stale net ID.
-   schematicFocusNet='';schematicFocusPart='';
-   commit(before);
-   const editor=app.querySelector<HTMLDetailsElement>('.schematic-connect');
-   if(editor)editor.open=true;
-   syncSchematicTerminalPicker(app);
-   const status=app.querySelector<HTMLElement>('#schematic-connect-status');
-   if(status)status.textContent='已创建实际导线。可返回电路视图撤销或修改。';
-   app.querySelector<HTMLSelectElement>('#schematic-connect-from')?.focus({preventScroll:true});
+   if(from&&to)commitSchematicConnection(from.value,to.value,true);
    break;
  }
  case 'schematic-wire-delete':

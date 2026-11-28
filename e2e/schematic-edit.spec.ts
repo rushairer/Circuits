@@ -160,7 +160,7 @@ test('physical wire editing cannot change a running simulation or the legacy sch
  await expect(page.locator('.schematic-wire-editor')).toHaveCount(0);
 });
 
-test('schematic marker drag previews and stages a connection without changing the project until confirmation',async({page})=>{
+test('schematic marker drag previews without mutation, rejects redundant drops and commits once on release',async({page})=>{
  // Give the diagram enough vertical space for both native pointer targets.
  await page.setViewportSize({width:1440,height:1100});
  await page.goto('/');
@@ -169,18 +169,17 @@ test('schematic marker drag previews and stages a connection without changing th
  await page.locator('#tab-schematic').click();
  await page.locator('.schematic-connect summary').click();
  const from=page.locator('#schematic-connect-from'),to=page.locator('#schematic-connect-to');
- const source=page.locator('[data-terminal="a1::d13"] .sch-terminal-picker');
  const target=page.locator('[data-terminal="r1::a"] .sch-terminal-picker');
  const preview=page.locator('.sch-terminal-drag-preview');
  // At 50%, explicitly bring the two marker centers into the SAME scroll viewport.
  // A bounding box alone can describe an element hidden by overflow.
  await page.locator('[data-action="schematic-zoom-out"]').click();
  await page.locator('[data-action="schematic-zoom-out"]').click();
- const points=async()=>{
-  await expect(source).toBeVisible();await expect(target).toBeVisible();
-  return page.evaluate(()=>{
+ const points=async(startKey:string)=>{
+  await expect(page.locator('[data-terminal="'+startKey+'"] .sch-terminal-picker')).toBeVisible();await expect(target).toBeVisible();
+  return page.evaluate((key)=>{
    const scroll=document.querySelector<HTMLElement>('.schematic-scroll')!;
-   const a=document.querySelector<SVGCircleElement>('[data-terminal="a1::d13"] .sch-terminal-picker')!;
+   const a=document.querySelector<SVGCircleElement>('[data-terminal="'+key+'"] .sch-terminal-picker')!;
    const b=document.querySelector<SVGCircleElement>('[data-terminal="r1::a"] .sch-terminal-picker')!;
    const center=(el:SVGCircleElement)=>{
     const p=new DOMPoint(el.cx.baseVal.value,el.cy.baseVal.value).matrixTransform(el.getScreenCTM()!);
@@ -192,10 +191,10 @@ test('schematic marker drag previews and stages a connection without changing th
    const start=center(a),end=center(b);
    return {start,end,startHit:document.elementFromPoint(start.x,start.y)===a,
     endHit:document.elementFromPoint(end.x,end.y)===b};
-  });
+  },startKey);
  };
- const drag=async()=>{
-  const {start,end,startHit,endHit}=await points();
+ const drag=async(startKey='a1::d13')=>{
+  const {start,end,startHit,endHit}=await points(startKey);
   expect(startHit,'source marker must receive native pointerdown').toBe(true);
   expect(endHit,'target marker must receive native pointerup').toBe(true);
   await page.mouse.move(start.x,start.y);await page.mouse.down();
@@ -209,17 +208,31 @@ test('schematic marker drag previews and stages a connection without changing th
  await expect(preview).toHaveCount(0);
  await expect(from).toHaveValue('');await expect(to).toHaveValue('');
  expect(await read()).toEqual(before);
- await drag();await expect(preview).toHaveCount(1);
- await expect(preview).toHaveAttribute('data-target-acquired','');
+ // The default demo already connects b1::positive and r1::a.
+ // A rejected native drop must preserve an unrelated existing form draft.
+ await from.selectOption('a1::d13');
+ await drag('b1::positive');await expect(preview).toHaveCount(1);
  await page.mouse.up();
  await expect(preview).toHaveCount(0);
- await expect(from).toHaveValue('a1::d13');await expect(to).toHaveValue('r1::a');
+ await expect(page.locator('#schematic-connect-status')).toContainText('同一电气网络');
+ await expect(from).toHaveValue('a1::d13');await expect(to).toHaveValue('');
  expect(await read()).toEqual(before);
- await page.locator('[data-action="schematic-connect"]').click();
+ await drag();await expect(preview).toHaveCount(1);
+ await expect(preview).toHaveAttribute('data-target-acquired','');
+ expect(await read()).toEqual(before);
+ await page.mouse.up();
+ await expect(preview).toHaveCount(0);
+ await expect(from).toHaveValue('');await expect(to).toHaveValue('');
  await expect(page.locator('#schematic-connect-status')).toContainText('已创建实际导线');
  const after=await read();expect(after.wires).toHaveLength(before.wires.length+1);
  expect(after.wires.at(-1).from).toEqual({componentId:'a1',pinId:'d13'});
  expect(after.wires.at(-1).to).toEqual({componentId:'r1',pinId:'a'});
+ expect(after.wires.at(-1).autoAvoid).toBe(true);
+ expect(after.wires.slice(0,-1)).toEqual(before.wires);
+ expect(after.parts).toEqual(before.parts);
  await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();
  expect(await read()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();
+ expect(await read()).toEqual(after);
+ await page.reload();expect(await read()).toEqual(after);
 });

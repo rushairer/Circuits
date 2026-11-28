@@ -113,7 +113,7 @@ function connectionEditor(result:SchematicDiagram,running:boolean):string {
     escape(c.reference+' · '+c.label+' · '+t.pinId+' · '+(t.netId??'NC'))+'</option>')).join('');
  const disabled=running||result.components.reduce((n,c)=>n+c.terminals.length,0)<2;
  return '<details class="schematic-connect"><summary>连接器件引脚</summary>'+
-   '<p>点击图中的圆形引脚标记依次选择起点与终点，或从一个标记拖到另一个标记预览接线；也可使用下拉列表。确认后才创建实际导线；收起面板可取消选择。面包板接线仍在电路视图进行。</p>'+
+   '<p>从一个圆形引脚标记拖到另一个标记，松开即接线；点击标记或使用下拉列表则需确认。无效释放不会修改电路，Esc 取消拖拽；面包板接线仍在电路视图进行。</p>'+
    '<div class="schematic-connect-fields"><label>起点 <select id="schematic-connect-from" '+(disabled?'disabled':'')+'>'+options+'</select></label>'+
    '<label>终点 <select id="schematic-connect-to" '+(disabled?'disabled':'')+'>'+options+'</select></label>'+
    '<button type="button" data-action="schematic-connect" '+(disabled?'disabled':'')+'>确认接线</button>'+

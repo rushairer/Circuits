@@ -40,7 +40,7 @@ export function syncSchematicTerminalPicker(root:HTMLElement):void {
 }
 
 /** Only select a real terminal, never a projected rail or crossover. The
- * existing confirmation handler remains the sole topology mutation path. */
+ * the explicit form and direct drag share the canonical commit handler. */
 export function pickSchematicTerminal(root:HTMLElement,target:Element):boolean {
  const ui=controls(root);
  if(!ui||!ui.editor.open||ui.from.disabled||ui.to.disabled)return false;
@@ -75,11 +75,12 @@ export function restoreSchematicTerminalPicker(root:HTMLElement,draft:ReturnType
  syncSchematicTerminalPicker(root);
 }
 
-/** A drag changes only the explicit connection draft, never the project.
- * The stable canvas pointer session owns cancellation and compatibility clicks. */
+/** A drag is preview-only until a valid terminal release, then delegates
+ * to the same canonical mutation handler as the form. The stable canvas
+ * pointer session owns cancellation and compatibility clicks. */
 type TerminalPointer={target:Element;pointerId:number;button:number;clientX:number;clientY:number;dragged:boolean};
 type DragPoint={x:number;y:number};
-export function createSchematicTerminalDrag(root:HTMLElement){
+export function createSchematicTerminalDrag(root:HTMLElement,connect:(from:string,to:string)=>void){
  let gesture:{id:number;svg:SVGSVGElement;key:string;start:DragPoint;path:SVGPathElement|null;hover:SVGCircleElement|null}|null=null;
  const markerAt=(target:Element,svg:SVGSVGElement)=> {
   const marker=target.closest<SVGCircleElement>('.sch-terminal-picker');
@@ -137,11 +138,10 @@ export function createSchematicTerminalDrag(root:HTMLElement){
    const g=gesture;if(!g||g.id!==e.pointerId)return false;
    const target=e.dragged?destination(e.target):null;
    cancel();
-   if(target){
-    const {ui,key}=target;ui.from.value=g.key;ui.to.value=key;
-    ui.status.textContent='已选起点和终点，请确认接线。';
-    syncSchematicTerminalPicker(root);
-   }
+   // Cancel preview before the callback, which may replace the entire SVG.
+   // Short taps still use the ordinary click picker. Invalid drops never
+   // change the prior form draft; the canonical validator handles duplicates.
+   if(target)connect(g.key,target.key);
    return true;
   },
   cancel
