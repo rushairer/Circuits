@@ -133,6 +133,7 @@ function schematicBody(result:SchematicResult,zoom=1,interactive=false):string {
    result.nets.map(net=>'<option value="'+escape(net.id)+'">'+escape(net.id)+' · '+
      (net.endpointKeys.length+net.boardContacts.length)+' 接点</option>').join('')+
    '</select></label>'+
+   (interactive?'<button type="button" data-action="schematic-locate-net" disabled>定位网络</button>':'')+
    (interactive?'<label class="schematic-net-filter">元件 <select id="schematic-part-focus" aria-label="定位原理图元件">'+
      '<option value="">选择元件</option>'+result.components.map(c=>'<option value="'+escape(c.id)+'">'+
        escape(c.reference+' · '+c.label+' · '+c.id)+'</option>').join('')+

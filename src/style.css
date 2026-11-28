@@ -351,3 +351,8 @@ header input[readonly]{color:#788d95}
 /* Inline-only navigation: export markup remains a complete standalone projection. */
 .schematic-workspace .sch-component,.schematic-workspace .sch-net{cursor:pointer}
 .schematic-workspace .sch-part-focused{filter:drop-shadow(0 0 3px #159f91)}
+
+/* Physical network inspection is independent of editable selection and hit geometry. */
+#scene .wire.net-inspected{filter:drop-shadow(0 0 3px #c37b0e) drop-shadow(0 0 2px #c37b0e)}
+#scene .pin.net-inspected{stroke:#b96b00;stroke-width:2.6;fill:#ffe3a0}
+.bottom .net-inspection-clear{border-color:#dbad62;background:#fff5df;color:#855006;white-space:nowrap}
