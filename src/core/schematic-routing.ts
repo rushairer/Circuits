@@ -1,4 +1,5 @@
 import type { SchematicDiagram, SchematicTerminal } from './schematic.js';
+import { routeManualSchematic, type ManualPath } from './schematic-manual-routing.js';
 
 /**
  * Presentation-only orthogonal routing. Connections are inherited exclusively
@@ -15,6 +16,8 @@ export interface SchematicRoutes {
  junctions:SchematicJunction[];
  crossings:SchematicCrossing[];
  reason:string|null;
+ manualPaths?:ManualPath[];
+ unroutedNetIds?:string[];
 }
 export const SCHEMATIC_LANE_START=490;
 export const SCHEMATIC_LANE_STEP=28;
@@ -31,7 +34,12 @@ interface Horizontal {netId:string;y:number;x1:number;x2:number}
 interface Vertical {netId:string;x:number;y1:number;y2:number}
 
 export function routeSchematic(diagram:SchematicDiagram):SchematicRoutes {
- if(diagram.manualLayout)return empty('手动布局：按真实网络编号连接，暂不绘制手动走线。');
+ if(diagram.manualLayout){
+  const manual=routeManualSchematic(diagram);
+  const reason=manual.unroutedNetIds.length?'手动布局：以下网络暂无法安全布线，仅保留完整端子编号：'+manual.unroutedNetIds.join('、')+'。':null;
+  return {mode:manual.paths.length?'orthogonal':'labels',links:[],buses:[],crossings:[],
+   junctions:manual.junctions,manualPaths:manual.paths,unroutedNetIds:manual.unroutedNetIds,reason};
+ }
  const nets=[...diagram.nets].sort((a,b)=>a.y-b.y||a.id.localeCompare(b.id,'en'));
  const pins=new Map<string,SchematicTerminal[]>();
  for(const component of diagram.components)

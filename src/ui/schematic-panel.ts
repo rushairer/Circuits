@@ -77,6 +77,8 @@ export function schematicSvg(result:SchematicDiagram):string {
  if(ports)return renderPortSchematic(result,ports,STYLE,colorFor);
  const routing=routeSchematic(result);
  const links=routing.mode==='orthogonal'?[
+   ...(routing.manualPaths??[]).map(path=>'<path class="sch-link" data-schematic-net="'+escape(path.netId)+'" '+
+     'd="'+path.points.map((point,i)=>(i?'L':'M')+point.x+' '+point.y).join(' ')+'" stroke="'+colorFor(path.netId)+'"/>'),
    ...routing.links.map(line=>'<path class="sch-link" data-schematic-net="'+escape(line.netId)+'" '+
      'd="M'+line.x1+' '+line.y+' H'+line.x2+'" stroke="'+colorFor(line.netId)+'"/>'),
    ...routing.buses.map(bus=>'<path class="sch-bus" data-schematic-net="'+escape(bus.netId)+'" '+
@@ -97,7 +99,7 @@ export function schematicSvg(result:SchematicDiagram):string {
    '<text x="55" y="155" fill="#76909a" font-size="16">电路中尚无元件或已使用的电气网络</text>':'';
  return '<svg class="schematic-svg sch-root" xmlns="http://www.w3.org/2000/svg" '+
    'width="'+result.width+'" height="'+result.height+'" viewBox="0 0 '+result.width+' '+result.height+'" '+
-   'data-schematic-route-mode="'+(result.manualLayout?'manual-labels':routing.mode)+'" role="img" aria-label="根据真实 Netlist 自动生成的电路连接示意图">'+
+   'data-schematic-route-mode="'+(result.manualLayout?(routing.mode==='labels'?'manual-labels':routing.unroutedNetIds?.length?'manual-mixed':'manual-orthogonal'):routing.mode)+'" role="img" aria-label="根据真实 Netlist 自动生成的电路连接示意图">'+
    STYLE+
    '<rect width="'+result.width+'" height="'+result.height+'" fill="#f8fbfc"/>'+
    '<text class="sch-title" x="38" y="39">'+escape(result.name)+'</text>'+
@@ -136,7 +138,7 @@ function schematicBody(result:SchematicResult,zoom=1,interactive=false,running=f
    '<span>实际导线 <b>'+result.wireCount+'</b></span>'+
    '<span>插孔接触 <b>'+result.insertionCount+'</b></span></div>'+
    '<div class="schematic-view-toolbar" role="group" aria-label="原理图缩放">'+
-   '<span>'+(interactive?'原理图 · ':'只读原理图 · ')+(result.manualLayout?'手动位置 · 网络编号':branches?'拓扑串并联布局':nested?'多级串并联布局':bridge?'桥式拓扑布局':layered?'通用分层布局':ports?'多引脚网络布局':routeInfo?.mode==='orthogonal'?'自动正交布线':'网络编号模式')+'</span>'+
+   '<span>'+(interactive?'原理图 · ':'只读原理图 · ')+(result.manualLayout?(routeInfo?.mode==='orthogonal'?(routeInfo.unroutedNetIds?.length?'手动位置 · 部分正交布线':'手动位置 · 正交布线'):'手动位置 · 网络编号'):branches?'拓扑串并联布局':nested?'多级串并联布局':bridge?'桥式拓扑布局':layered?'通用分层布局':ports?'多引脚网络布局':routeInfo?.mode==='orthogonal'?'自动正交布线':'网络编号模式')+'</span>'+
    '<button data-action="schematic-zoom-out" aria-label="缩小原理图" '+(scale<=0.5?'disabled':'')+'>−</button>'+
    '<output aria-label="原理图缩放比例">'+Math.round(scale*100)+'%</output>'+
    '<button data-action="schematic-zoom-in" aria-label="放大原理图" '+(scale>=2?'disabled':'')+'>＋</button>'+

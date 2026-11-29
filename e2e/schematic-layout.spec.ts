@@ -7,7 +7,7 @@ test('manual schematic positions persist independently and reset through history
  await page.locator('#schematic-part-focus').selectOption('r1');
  await page.locator('[data-action="schematic-layout-toggle"]').click();
  const svg=page.locator('.schematic-svg');
- await expect(svg).toHaveAttribute('data-schematic-route-mode','manual-labels');
+ await expect(svg).toHaveAttribute('data-schematic-route-mode',/^manual-(labels|mixed|orthogonal)$/);
  await page.locator('#schematic-layout-x').fill('1000');
  await page.locator('#schematic-layout-y').fill('600');
  await page.locator('[data-action="schematic-layout-move"]').click();
@@ -17,9 +17,9 @@ test('manual schematic positions persist independently and reset through history
  expect(moved.wires).toEqual(initial.wires);
  await page.reload();
  await page.locator('#tab-schematic').click();
- await expect(svg).toHaveAttribute('data-schematic-route-mode','manual-labels');
+ await expect(svg).toHaveAttribute('data-schematic-route-mode',/^manual-(labels|mixed|orthogonal)$/);
  await page.locator('[data-action="schematic-layout-toggle"]').click();
- await expect(svg).not.toHaveAttribute('data-schematic-route-mode','manual-labels');
+ await expect(svg).not.toHaveAttribute('data-schematic-route-mode',/^manual-(labels|mixed|orthogonal)$/);
  expect(await saved()).toEqual(initial);
  await page.locator('#tab-circuit').click();
  await page.locator('.topbar [data-action="undo"]').click();
@@ -59,6 +59,7 @@ test('manual schematic native drag previews at zoom and commits one independent 
  await gesture(0,63);
  await expect(first).toHaveAttribute('data-layout-preview','valid');
  await expect(first).toHaveAttribute('transform','translate(0 60)');
+ for(const route of await svg.locator('.sch-link').all())await expect(route).toBeHidden();
  expect(await saved()).toEqual(before);
  await page.keyboard.press('Escape');
  await expect(first).not.toHaveAttribute('data-layout-preview',/./);
@@ -80,6 +81,7 @@ test('manual schematic native drag previews at zoom and commits one independent 
  await expect(page.locator('#schematic-part-focus')).toHaveValue(id);
  await expect(page.locator('#schematic-layout-y')).toHaveValue(String(origin.y+60));
  await expect(first).not.toHaveAttribute('data-layout-preview',/./);
+ for(const route of await svg.locator('.sch-link').all())await expect(route).toBeVisible();
  await page.locator('[data-action="run"]').click();
  await expect(svg).not.toHaveAttribute('data-layout-draggable',/.*/);
  await page.locator('[data-action="run"]').click();
@@ -90,6 +92,6 @@ test('manual schematic native drag previews at zoom and commits one independent 
  expect(await saved()).toEqual(after);
  await page.reload();
  await page.locator('#tab-schematic').click();
- await expect(svg).toHaveAttribute('data-schematic-route-mode','manual-labels');
+ await expect(svg).toHaveAttribute('data-schematic-route-mode',/^manual-(labels|mixed|orthogonal)$/);
  expect(await saved()).toEqual(after);
 });

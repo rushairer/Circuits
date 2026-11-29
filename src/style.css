@@ -412,3 +412,6 @@ header input[readonly]{color:#788d95}
 .schematic-workspace .sch-component[data-layout-preview]{opacity:.8}
 .schematic-workspace .sch-component[data-layout-preview="valid"] .sch-card{stroke:#148e84;stroke-width:3}
 .schematic-workspace .sch-component[data-layout-preview="invalid"] .sch-card{stroke:#bd4c43;stroke-width:3}
+
+/* Hide stale committed routes during the manual body preview. */
+.schematic-svg:has(.sch-component[data-layout-preview]) :is(.sch-link,.sch-junction){visibility:hidden}

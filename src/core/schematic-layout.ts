@@ -8,8 +8,8 @@ export function validSchematicPosition(p:Position):boolean {
 type Card=Pick<SchematicComponent,'x'|'y'|'width'|'height'>;
 const overlaps=(a:Card,b:Card)=>a.x<b.x+b.width+18&&b.x<a.x+a.width+18&&a.y<b.y+b.height+18&&b.y<a.y+a.height+18;
 
-/** Net-label mode never draws a potentially false crossing. Explicit positions
- * are preferred, and missing/conflicting imported positions get vacant slots. */
+/** Independent presentation positions. Missing/conflicting imported positions
+ * get vacant slots; the separate router may fall back to net labels. */
 export function manualSchematic(project:Project,diagram:SchematicDiagram):SchematicDiagram {
  const positions=new Map(project.parts.map(p=>[p.id,p.schematicPosition]));
  if(!diagram.components.some(c=>positions.has(c.id)&&positions.get(c.id)))return diagram;

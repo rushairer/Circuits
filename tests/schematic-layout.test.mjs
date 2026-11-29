@@ -27,8 +27,8 @@ test('manual positions are independent of circuit geometry, exact net IDs and ex
   assert.equal(buildNetlist(moved).netOf(t),buildNetlist(original).netOf(t));
  }
  const svg=schematicSvg(result);
- assert.match(svg,/data-schematic-route-mode="manual-labels"/);
- assert.doesNotMatch(svg,/<path class="sch-link"/);
+ assert.match(svg,/data-schematic-route-mode="manual-(labels|mixed|orthogonal)"/);
+ assert.equal(svg,schematicSvg(result));
  assert.deepEqual(resetManualSchematic(moved),original);
 });
 
