@@ -50,19 +50,19 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
    node.append(title);layer.append(node);
   }
  }
- // Internal authored legs have a reversible one-axis representation. Use
+ // Authored entry and internal legs have a reversible one-axis representation. Use
  // actual routed geometry; do not offer controls on shared or unsafe strokes.
  const selected=diagram.components.find(c=>c.id===selectedPart);
- if(selected?.terminals.some(t=>t.manualBend?.via?.length)){
+ if(selected?.terminals.some(t=>t.manualBend)){
   const routing=routeManualSchematic(diagram);
   const blocked=[...stored,...routing.crossings,...routing.junctions];
   for(const terminal of selected.terminals){
    const bend=terminal.manualBend;
-   if(!bend?.via?.length)continue;
+   if(!bend)continue;
    const path=routing.paths.find(p=>p.componentId===selected.id&&p.pinId===terminal.pinId);
    if(!path)continue;
    const others=routing.paths.filter(p=>p!==path).map(p=>p.points);
-   for(const grip of schematicSegmentGrips(path.points,[bend,...bend.via],blocked,others)){
+   for(const grip of schematicSegmentGrips(path.points,[bend,...(bend.via??[])],blocked,others)){
     const horizontal=grip.axis==='horizontal',w=horizontal?18:8,h=horizontal?8:18;
     const node=document.createElementNS(ns,'rect');
     node.setAttribute('class','sch-segment-handle');

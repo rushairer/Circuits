@@ -3,7 +3,7 @@ export type SegmentAxis='horizontal'|'vertical';
 export type SegmentGrip={index:number;axis:SegmentAxis;center:Point};
 const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y;
 
-/** Only internal legs between authored, ordered corners can be moved without
+/** Only legs with a reversible one-axis authored corner can be moved without
  * changing the existing model. Never expose a shared or ambiguous hit target. */
 export function schematicSegmentGrips(path:readonly Point[],corners:readonly Point[],blocked:readonly Point[],otherPaths:readonly (readonly Point[])[]):SegmentGrip[]{
  const grips:SegmentGrip[]=[];
@@ -21,6 +21,14 @@ export function schematicSegmentGrips(path:readonly Point[],corners:readonly Poi
      grips.some(g=>nearby(center,g.center))||otherPaths.some(p=>nearStroke(center,p)))return;
   grips.push({index,axis,center});
  };
+ // The first vertical detour can slide by editing only the primary corner's
+ // X. Require the actual pin -> escape -> primary path, not a guessed elbow.
+ const [pin,escape,primary]=path;
+ const first=corners[0];
+ if(pin&&escape&&primary&&first&&same(primary,first)&&pin.y===escape.y&&
+    pin.x<escape.x&&escape.x===primary.x&&escape.y!==primary.y){
+  add(escape,primary,0,'vertical');
+ }
  let cursor=-1;
  for(let i=0;i+1<corners.length;i++){
   const a=corners[i],b=corners[i+1];

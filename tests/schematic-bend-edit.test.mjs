@@ -156,13 +156,18 @@ test('internal segment grips use exact routed legs and reject ambiguous targets'
  const {schematicSegmentGrips,constrainSchematicSegmentPoint}=await import('../.test-dist/core/schematic-segment-grips.js');
  const a={x:451,y:245},b={x:600,y:300},elbow={x:600,y:245};
  const path=[{x:436,y:155},{x:451,y:155},a,elbow,b,{x:900,y:300}];
- const expected=[{index:0,axis:'horizontal',center:{x:525.5,y:245}},{index:1,axis:'vertical',center:{x:600,y:272.5}}];
+ const expected=[{index:0,axis:'vertical',center:{x:451,y:200}},{index:0,axis:'horizontal',center:{x:525.5,y:245}},{index:1,axis:'vertical',center:{x:600,y:272.5}}];
  assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[]),expected);
- assert.deepEqual(schematicSegmentGrips(path,[a,b],[expected[0].center],[]),[expected[1]]);
- assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[[{x:525,y:200},{x:525,y:300}]]),[expected[1]]);
- assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[[elbow,b]]),[expected[0]]);
+ assert.deepEqual(schematicSegmentGrips(path,[a,b],[expected[1].center],[]),[expected[0],expected[2]]);
+ assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[[{x:525,y:200},{x:525,y:300}]]),[expected[0],expected[2]]);
+ assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[[elbow,b]]),[expected[0],expected[1]]);
  assert.deepEqual(schematicSegmentGrips([a,b],[a,b],[],[]),[]);
- assert.deepEqual(schematicSegmentGrips(path,[a],[],[]),[]);
+ assert.deepEqual(schematicSegmentGrips(path,[a],[],[]),[expected[0]]);
+ assert.deepEqual(schematicSegmentGrips(path,[a],[expected[0].center],[]),[]);
+ assert.deepEqual(schematicSegmentGrips(path,[a],[],[[{x:430,y:200},{x:470,y:200}]]),[]);
+ assert.deepEqual(schematicSegmentGrips([{x:436,y:155},{x:451,y:155},{x:451,y:175}],[{x:451,y:175}],[],[]),[]);
+ assert.deepEqual(schematicSegmentGrips([{x:436,y:155},{x:452,y:155},a],[a],[],[]),[]);
+ assert.deepEqual(schematicSegmentGrips(path,[],[],[]),[]);
  assert.deepEqual(constrainSchematicSegmentPoint(a,{x:471,y:265},'horizontal'),{x:451,y:265});
  assert.deepEqual(constrainSchematicSegmentPoint(b,{x:620,y:280},'vertical'),{x:620,y:300});
  const {manual}=fixture(),first=editSchematicBend(manual,createSchematic(manual),'b1','positive',a,[{x:600,y:260}]);
@@ -175,4 +180,27 @@ test('internal segment grips use exact routed legs and reject ambiguous targets'
  const moved=editSchematicBendAt(first,d,'b1','positive',grip.index,constrainSchematicSegmentPoint(a,{x:471,y:265},grip.axis));
  assert.ok(moved);assert.ok(validProject(moved));assert.deepEqual(moved.wires,first.wires);
  assert.deepEqual(moved.parts[0].schematicBends,[{pinId:'positive',x:451,y:265,via:[{x:600,y:260}]}]);
+});
+
+
+test('the authored entry detour slides with only one corner and preserves real pins',async()=>{
+ const {schematicSegmentGrips,constrainSchematicSegmentPoint}=await import('../.test-dist/core/schematic-segment-grips.js');
+ const {manual}=fixture(),first={x:451,y:245};
+ const one=editSchematicBend(manual,createSchematic(manual),'b1','positive',first);
+ assert.ok(one);
+ const d=createSchematic(one),r=routeManualSchematic(d);
+ const own=r.paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(own);
+ const grip=schematicSegmentGrips(own.points,[first],r.junctions.concat(r.crossings),r.paths.filter(p=>p!==own).map(p=>p.points)).find(g=>g.axis==='vertical');
+ assert.ok(grip);assert.equal(grip.index,0);
+ const moved=editSchematicBendAt(one,d,'b1','positive',0,constrainSchematicSegmentPoint(first,{x:471,y:265},grip.axis));
+ assert.ok(moved);assert.ok(validProject(moved));
+ assert.deepEqual(moved.parts[0].schematicBends,[{pinId:'positive',x:471,y:245}]);
+ assert.deepEqual(moved.wires,one.wires);
+ const updated=routeManualSchematic(createSchematic(moved)).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(updated);
+ assert.deepEqual(updated.points.slice(0,3),[own.points[0],{x:471,y:own.points[0].y},{x:471,y:245}]);
+ assert.deepEqual(updated.points.at(-1),own.points.at(-1));
+ assert.equal(editSchematicBendAt(one,d,'b1','positive',0,{x:431,y:245}),null);
+ assert.deepEqual(one.parts[0].schematicBends,[{pinId:'positive',...first}]);
 });
