@@ -7,13 +7,17 @@ type Point={x:number;y:number};
 
 /** Seed an editable corner on the real escape stub of a routed terminal.
  * The seed itself is not a stored bend: a drag must pass the normal validator. */
-export function schematicBendDragOrigin(diagram:SchematicDiagram,id:string,pinId:string,selectedPart:string):Point|null {
+export function schematicBendDragOrigin(diagram:SchematicDiagram,id:string,pinId:string,selectedPart:string,index=0):Point|null {
  if(!diagram.manualLayout)return null;
  const c=diagram.components.find(c=>c.id===id);
  const t=c?.terminals.find(t=>t.pinId===pinId);
  if(!c||!t?.netId)return null;
- if(t.manualBend)return {x:t.manualBend.x,y:t.manualBend.y};
- if(id!==selectedPart)return null;
+ if(!Number.isInteger(index)||index<0)return null;
+ if(t.manualBend){
+  const point=index===0?t.manualBend:t.manualBend.via?.[index-1];
+  return point?{x:point.x,y:point.y}:null;
+ }
+ if(index!==0||id!==selectedPart)return null;
  return {x:c.x+c.width+8,y:t.y};
 }
 
@@ -70,4 +74,18 @@ export function parseSchematicVia(raw:string):Point[]|null {
   points.push({x:Number(match[1]),y:Number(match[2])});
  }
  return points;
+}
+
+/** Edit one ordered control point, preserving all other points. Index zero
+ * also accepts the existing automatic escape seed. Deleting the last point
+ * restores automatic routing; promotion of a later point is validated. */
+export function editSchematicBendAt(project:Project,diagram:SchematicDiagram,id:string,pinId:string,index:number,point:Point|null):Project|null {
+ if(!Number.isInteger(index)||index<0)return null;
+ const bend=project.parts.find(p=>p.id===id)?.schematicBends?.find(b=>b.pinId===pinId);
+ if(!bend)return index===0&&point?editSchematicBend(project,diagram,id,pinId,point):null;
+ const points:Point[]=[{x:bend.x,y:bend.y},...(bend.via??[])];
+ if(index>=points.length)return null;
+ if(point)points[index]={x:point.x,y:point.y};
+ else points.splice(index,1);
+ return editSchematicBend(project,diagram,id,pinId,points[0]??null,points.slice(1));
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {demo,validProject} from '../.test-dist/model.js';
 import {createSchematic} from '../.test-dist/core/schematic.js';
 import {enableManualSchematic,resetManualSchematic,moveSchematicComponent} from '../.test-dist/core/schematic-layout.js';
-import {editSchematicBend,schematicBendDragOrigin,parseSchematicVia} from '../.test-dist/core/schematic-bend-edit.js';
+import {editSchematicBend,editSchematicBendAt,schematicBendDragOrigin,parseSchematicVia} from '../.test-dist/core/schematic-bend-edit.js';
 import {routeManualSchematic} from '../.test-dist/core/schematic-manual-routing.js';
 import {schematicSvg,manualSchematicPreview} from '../.test-dist/ui/schematic-panel.js';
 
@@ -96,4 +96,31 @@ test('additional-corner text parser rejects malformed or excessive lists',()=>{
  assert.deepEqual(parseSchematicVia(' 600,260; 720,280 '),[{x:600,y:260},{x:720,y:280}]);
  assert.deepEqual(parseSchematicVia(' '),[]);
  for(const text of ['600,','600,260;','600,260;700,280;800,300;900,320','NaN,10','1.5,2','-5,2'])assert.equal(parseSchematicVia(text),null);
+});
+
+test('indexed corner edits retain siblings, reject unsafe promotion and preserve real wires',()=>{
+ const {manual}=fixture(),d=createSchematic(manual);
+ const first={x:451,y:245},via=[{x:600,y:260},{x:720,y:280}];
+ const next=editSchematicBend(manual,d,'b1','positive',first,via);
+ assert.ok(next);
+ const diagram=createSchematic(next);
+ assert.deepEqual(schematicBendDragOrigin(diagram,'b1','positive','',1),via[0]);
+ assert.deepEqual(schematicBendDragOrigin(diagram,'b1','positive','',2),via[1]);
+ assert.equal(schematicBendDragOrigin(diagram,'b1','positive','',3),null);
+ const moved=editSchematicBendAt(next,diagram,'b1','positive',1,{x:600,y:270});
+ assert.ok(moved);
+ assert.deepEqual(moved.parts[0].schematicBends,[{pinId:'positive',...first,via:[{x:600,y:270},via[1]]}]);
+ assert.ok(validProject(moved));
+ assert.deepEqual(moved.wires,manual.wires);
+ const projection=createSchematic(moved);
+ assert.ok(routeManualSchematic(projection).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive').points.some(p=>p.x===600&&p.y===270));
+ for(const index of [-1,3,1.5,NaN])assert.equal(editSchematicBendAt(next,diagram,'b1','positive',index,first),null);
+ assert.equal(editSchematicBendAt(next,diagram,'b1','positive',1,{x:721,y:270}),null);
+ assert.equal(editSchematicBendAt(next,diagram,'b1','positive',0,null),null);
+ const removed=editSchematicBendAt(moved,projection,'b1','positive',1,null);
+ assert.ok(removed);assert.deepEqual(removed.parts[0].schematicBends,[{pinId:'positive',...first,via:[via[1]]}]);
+ const single=editSchematicBendAt(removed,createSchematic(removed),'b1','positive',1,null);
+ assert.ok(single);assert.deepEqual(single.parts[0].schematicBends,[{pinId:'positive',...first}]);
+ assert.deepEqual(editSchematicBendAt(single,createSchematic(single),'b1','positive',0,null),manual);
+ assert.deepEqual(next.parts[0].schematicBends,[{pinId:'positive',...first,via}]);
 });

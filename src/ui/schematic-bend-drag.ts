@@ -24,27 +24,32 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
  const layer=document.createElementNS(ns,'g');
  layer.setAttribute('data-schematic-bend-handles','');
  // Existing authored handles take precedence over creation seeds in crowded gaps.
- const stored=diagram.components.flatMap(c=>c.terminals.filter(t=>t.manualBend&&routed.has(c.id+'::'+t.pinId)).map(t=>t.manualBend!));
+ const stored=diagram.components.flatMap(c=>c.terminals.filter(t=>t.manualBend&&routed.has(c.id+'::'+t.pinId)).flatMap(t=>[t.manualBend!,...(t.manualBend!.via??[])]));
  for(const component of diagram.components)for(const terminal of component.terminals){
   if(!routed.has(component.id+'::'+terminal.pinId))continue;
-  const bend=schematicBendDragOrigin(diagram,component.id,terminal.pinId,selectedPart);
-  if(!bend)continue;
   const authored=Boolean(terminal.manualBend);
-  if(!authored&&stored.some(p=>Math.abs(p.x-bend.x)<14&&Math.abs(p.y-bend.y)<14))continue;
-  const node=document.createElementNS(ns,'rect');
-  node.setAttribute('class','sch-bend-handle'+(authored?'':' sch-bend-seed'));
-  node.setAttribute('data-bend-kind',authored?'stored':'seed');
-  node.setAttribute('data-bend-part',component.id);node.setAttribute('data-bend-pin',terminal.pinId);
-  node.setAttribute('x',String(bend.x-5));node.setAttribute('y',String(bend.y-5));
-  node.setAttribute('width','10');node.setAttribute('height','10');node.setAttribute('rx','2');
-  const title=document.createElementNS(ns,'title');title.textContent=(authored?'拖动首个折点；双击清除该引脚全部折点 ':'拖动创建折点 ')+component.reference+' / '+terminal.pinId;
-  node.append(title);layer.append(node);
+  const count=1+(terminal.manualBend?.via?.length??0);
+  for(let index=0;index<count;index++){
+   const bend=schematicBendDragOrigin(diagram,component.id,terminal.pinId,selectedPart,index);
+   if(!bend)continue;
+   if(!authored&&stored.some(p=>Math.abs(p.x-bend.x)<14&&Math.abs(p.y-bend.y)<14))continue;
+   const node=document.createElementNS(ns,'rect');
+   node.setAttribute('class','sch-bend-handle'+(authored?'':' sch-bend-seed'));
+   node.setAttribute('data-bend-kind',authored?'stored':'seed');
+   node.setAttribute('data-bend-part',component.id);node.setAttribute('data-bend-pin',terminal.pinId);
+   node.setAttribute('data-schematic-bend-index',String(index));
+   node.setAttribute('x',String(bend.x-5));node.setAttribute('y',String(bend.y-5));
+   node.setAttribute('width','10');node.setAttribute('height','10');node.setAttribute('rx','2');
+   const title=document.createElementNS(ns,'title');
+   title.textContent=(authored?'拖动折点 '+(index+1)+'；双击删除此折点 ':'拖动创建折点 ')+component.reference+' / '+terminal.pinId;
+   node.append(title);layer.append(node);
+  }
  }
  svg.append(layer);
 }
 
 type Gesture={id:number;svg:SVGSVGElement;handle:SVGRectElement;start:Point;plan:Plan;layer:SVGGElement|null;key:string|null;markup:string|null};
-export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string)=>Plan|null){
+export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number)=>Plan|null){
  let gesture:Gesture|null=null;
  const local=(svg:SVGSVGElement,e:Pointer):Point|null=>{
   const matrix=svg.getScreenCTM();if(!matrix)return null;
@@ -69,7 +74,7 @@ export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:
    if(e.button!==0)return false;
    const handle=handleAt(e.target),svg=handle?.ownerSVGElement;
    if(!handle||!svg||!root.contains(handle))return false;
-   const start=local(svg,e),plan=prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'');
+   const start=local(svg,e),plan=prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',Number(handle.getAttribute('data-schematic-bend-index')??'-1'));
    if(!start||!plan)return false;
    cancel();gesture={id:e.pointerId,svg,handle,start,plan,layer:null,key:null,markup:null};return true;
   },
