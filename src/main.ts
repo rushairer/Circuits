@@ -27,13 +27,13 @@ import { renderScopePanel, updateScopePanel } from './ui/scope-panel.js';
 import { createBom, bomCSV } from './core/bom.js';
 import { renderBomPanel,renderBomWorkspace } from './ui/bom-panel.js';
 import { createSchematic } from './core/schematic.js';
-import { enableManualSchematic,moveSchematicComponent,resetManualSchematic } from './core/schematic-layout.js';
+import { enableManualSchematic,moveSchematicComponent,resetManualSchematic,manualSchematic } from './core/schematic-layout.js';
 import { connectSchematicTerminals,deleteSchematicWire,reconnectSchematicWire } from './core/schematic-edit.js';
 import { renderSchematicWireEditor,syncSchematicWireEditor,snapshotSchematicWireEditor,restoreSchematicWireEditor } from './ui/schematic-wire-editor.js';
 import { syncSchematicTerminalPicker,pickSchematicTerminal,clearSchematicTerminalPicker,snapshotSchematicTerminalPicker,restoreSchematicTerminalPicker,createSchematicTerminalDrag } from './ui/schematic-terminal-picker.js';
 import { createSchematicComponentDrag,isSchematicComponentDragTarget } from './ui/schematic-component-drag.js';
 import { schematicNetLocation, type SchematicNetLocation } from './core/schematic-location.js';
-import { renderSchematicPanel,renderSchematicWorkspace,schematicSvg } from './ui/schematic-panel.js';
+import { renderSchematicPanel,renderSchematicWorkspace,schematicSvg,manualSchematicPreview } from './ui/schematic-panel.js';
 import { renderWorkspaceTabs,renderReadonlyInspector,type WorkspaceView } from './ui/workspace-views.js';
 import { renderQuickProperties, renderQuickWireProperties, placeQuickProperties, type ScreenRect } from './ui/floating-properties.js';
 import { changePartProperties,type PartPropertyChange } from './core/part-properties.js';
@@ -1099,7 +1099,7 @@ function syncSchematicLayout(){
  const c=diagram.components.find(c=>c.id===schematicFocusPart);
  const locked=isRunning||Boolean(unoPreview?.ok);
  app.querySelector('.schematic-workspace .schematic-svg')?.toggleAttribute('data-layout-draggable',!!diagram.manualLayout&&!locked);
- root.innerHTML='<h2>原理图布局</h2><div class="field"><p>手动布局可拖动元件主体或输入独立坐标，网格吸附时按 10 单位移动；引脚仍用于接线。重叠位置不会保存。释放后自动重算安全正交走线；无法避让的网络保留编号。可在电路视图撤销。</p>'+
+ root.innerHTML='<h2>原理图布局</h2><div class="field"><p>手动布局可拖动元件主体或输入独立坐标，网格吸附时按 10 单位移动；引脚仍用于接线。重叠位置不会保存。拖动时预览安全正交走线，释放后保存；无法避让的网络保留编号。可在电路视图撤销。</p>'+
   '<button type="button" data-action="schematic-layout-toggle" '+(locked?'disabled':'')+'>'+(diagram.manualLayout?'恢复自动布局':'启用手动布局')+'</button>'+
   (diagram.manualLayout&&c?'<fieldset '+(locked?'disabled':'')+'><label for="schematic-layout-x">X 坐标</label><input type="number" step="1" min="38" max="8000" id="schematic-layout-x" value="'+c.x+'"/>'+
    '<label for="schematic-layout-y">Y 坐标</label><input type="number" step="1" min="93" max="20000" id="schematic-layout-y" value="'+c.y+'"/>'+
@@ -1135,6 +1135,12 @@ function prepareSchematicComponentDrag(id:string){
  return {
    position:{x:c.x,y:c.y},grid:gridEnabled?10:1,
    valid:(position:Point)=>next(position)!==null,
+   preview:(position:Point)=>{
+     const updated=next(position);
+     // The captured diagram already contains the exact Netlist. Reproject
+     // positions only; do not rebuild electrical connectivity per pointer move.
+     return updated?manualSchematicPreview(manualSchematic(updated,diagram)):null;
+   },
    commit:(position:Point)=>{
      const updated=next(position);
      if(!updated||updated===project)return;

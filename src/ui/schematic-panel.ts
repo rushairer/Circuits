@@ -63,20 +63,8 @@ const STYLE='<style>'+
  '.sch-crossover,.sch-junction{pointer-events:none}.sch-card:hover{stroke:#42a69f;stroke-width:2}'+
  '</style>';
 
-/** Standalone deterministic SVG: deliberately no JS, HTML or foreignObject. */
-export function schematicSvg(result:SchematicDiagram):string {
- const branches=result.manualLayout?null:schematicBranches(result);
- if(branches)return renderBranchSchematic(result,branches,STYLE,colorFor);
- const nested=result.manualLayout?null:nestedSchematic(result);
- if(nested)return renderNestedSchematic(result,nested,STYLE,colorFor);
- const bridge=result.manualLayout?null:schematicBridge(result);
- if(bridge)return renderBridgeSchematic(result,bridge,STYLE,colorFor);
- const layered=result.manualLayout?null:layeredSchematic(result);
- if(layered)return renderLayeredSchematic(result,layered,STYLE,colorFor);
- const ports=result.manualLayout?null:portSchematic(result);
- if(ports)return renderPortSchematic(result,ports,STYLE,colorFor);
- const routing=routeSchematic(result);
- const links=routing.mode==='orthogonal'?[
+function svgRouteMarkup(routing:ReturnType<typeof routeSchematic>):string {
+ return routing.mode==='orthogonal'?[
    ...(routing.manualPaths??[]).map(path=>'<path class="sch-link" data-schematic-net="'+escape(path.netId)+'" '+
      'd="'+path.points.map((point,i)=>(i?'L':'M')+point.x+' '+point.y).join(' ')+'" stroke="'+colorFor(path.netId)+'"/>'),
    ...routing.links.map(line=>'<path class="sch-link" data-schematic-net="'+escape(line.netId)+'" '+
@@ -93,20 +81,46 @@ export function schematicSvg(result:SchematicDiagram):string {
    ...routing.junctions.map(joint=>'<circle class="sch-junction" data-schematic-net="'+escape(joint.netId)+'" '+
      'cx="'+joint.x+'" cy="'+joint.y+'" r="3.1" fill="'+colorFor(joint.netId)+'"/>')
  ].join(''):'';
+}
+
+function manualRouteMode(routing:ReturnType<typeof routeSchematic>):string {
+ return routing.mode==='labels'?'manual-labels':routing.unroutedNetIds?.length?'manual-mixed':'manual-orthogonal';
+}
+
+/** Same presentation geometry as committed SVG, without rebuilding component groups. */
+export function manualSchematicPreview(result:SchematicDiagram){
+ const routing=routeSchematic(result);
+ return {routes:svgRouteMarkup(routing),nets:result.nets.map(svgNet).join(''),mode:manualRouteMode(routing)};
+}
+
+/** Standalone deterministic SVG: deliberately no JS, HTML or foreignObject. */
+export function schematicSvg(result:SchematicDiagram):string {
+ const branches=result.manualLayout?null:schematicBranches(result);
+ if(branches)return renderBranchSchematic(result,branches,STYLE,colorFor);
+ const nested=result.manualLayout?null:nestedSchematic(result);
+ if(nested)return renderNestedSchematic(result,nested,STYLE,colorFor);
+ const bridge=result.manualLayout?null:schematicBridge(result);
+ if(bridge)return renderBridgeSchematic(result,bridge,STYLE,colorFor);
+ const layered=result.manualLayout?null:layeredSchematic(result);
+ if(layered)return renderLayeredSchematic(result,layered,STYLE,colorFor);
+ const ports=result.manualLayout?null:portSchematic(result);
+ if(ports)return renderPortSchematic(result,ports,STYLE,colorFor);
+ const routing=routeSchematic(result);
+ const links=svgRouteMarkup(routing);
  const body=result.components.map(svgComponent).join('');
  const nets=result.nets.map(svgNet).join('');
  const empty=!result.components.length&&!result.nets.length?
    '<text x="55" y="155" fill="#76909a" font-size="16">电路中尚无元件或已使用的电气网络</text>':'';
  return '<svg class="schematic-svg sch-root" xmlns="http://www.w3.org/2000/svg" '+
    'width="'+result.width+'" height="'+result.height+'" viewBox="0 0 '+result.width+' '+result.height+'" '+
-   'data-schematic-route-mode="'+(result.manualLayout?(routing.mode==='labels'?'manual-labels':routing.unroutedNetIds?.length?'manual-mixed':'manual-orthogonal'):routing.mode)+'" role="img" aria-label="根据真实 Netlist 自动生成的电路连接示意图">'+
+   'data-schematic-route-mode="'+(result.manualLayout?manualRouteMode(routing):routing.mode)+'" role="img" aria-label="根据真实 Netlist 自动生成的电路连接示意图">'+
    STYLE+
    '<rect width="'+result.width+'" height="'+result.height+'" fill="#f8fbfc"/>'+
    '<text class="sch-title" x="38" y="39">'+escape(result.name)+'</text>'+
    '<text class="sch-caption" x="38" y="61">同一 N 编号表示实际电气等势网络；路径交叉不表示新连接。未连接端子标记 NC。</text>'+
    '<text class="sch-col-label" x="40" y="81">真实元件与端子</text>'+
    '<text class="sch-col-label" x="'+(result.manualLayout?result.width-220:770)+'" y="81">电气网络</text>'+
-   links+body+nets+empty+'</svg>';
+   (result.manualLayout?'<g data-manual-route-layer="">'+links+'</g>'+body+'<g data-manual-net-layer="">'+nets+'</g>':links+body+nets)+empty+'</svg>';
 }
 
 function connectionEditor(result:SchematicDiagram,running:boolean):string {

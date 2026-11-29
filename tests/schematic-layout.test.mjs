@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {demo,validProject} from '../.test-dist/model.js';
 import {createSchematic} from '../.test-dist/core/schematic.js';
-import {enableManualSchematic,moveSchematicComponent,resetManualSchematic} from '../.test-dist/core/schematic-layout.js';
-import {schematicSvg} from '../.test-dist/ui/schematic-panel.js';
+import {enableManualSchematic,moveSchematicComponent,resetManualSchematic,manualSchematic} from '../.test-dist/core/schematic-layout.js';
+import {schematicSvg,manualSchematicPreview} from '../.test-dist/ui/schematic-panel.js';
 import {buildNetlist} from '../.test-dist/core/netlist.js';
 
 test('manual positions are independent of circuit geometry, exact net IDs and export',()=>{
@@ -51,4 +51,20 @@ test('manual layout rejects collisions and invalid positions, resolves imported 
  assert.equal(sanitized.width,405);assert.equal(sanitized.id,'r1');
  imported.parts.find(p=>p.id==='r1').schematicPosition.x=-1;
  assert.equal(validProject(imported),false);
+});
+
+test('manual drag reprojects captured netlist without changing it and matches committed route markup',()=>{
+ const original=demo(),manual=enableManualSchematic(original,createSchematic(original));
+ const captured=createSchematic(manual),snapshot=structuredClone(captured);
+ const moved=moveSchematicComponent(manual,captured,'r1',{x:1000,y:600});
+ assert.ok(moved);
+ const preview=manualSchematic(moved,captured),committed=createSchematic(moved);
+ assert.deepEqual(captured,snapshot);
+ assert.deepEqual(preview,committed);
+ const markup=manualSchematicPreview(preview),svg=schematicSvg(committed);
+ assert.ok(svg.includes('<g data-manual-route-layer="">'+markup.routes+'</g>'));
+ assert.ok(svg.includes('<g data-manual-net-layer="">'+markup.nets+'</g>'));
+ assert.ok(svg.includes('data-schematic-route-mode="'+markup.mode+'"'));
+ assert.doesNotMatch(svg,/data-layout-(route|net)-preview/);
+ assert.deepEqual(moved.wires,original.wires);
 });
