@@ -4,7 +4,8 @@ import {routeManualSchematic as route} from '../.test-dist/core/schematic-manual
 import {demo} from '../.test-dist/model.js';
 import {createSchematic} from '../.test-dist/core/schematic.js';
 import {enableManualSchematic,moveSchematicComponent} from '../.test-dist/core/schematic-layout.js';
-import {schematicSvg} from '../.test-dist/ui/schematic-panel.js';
+import {schematicSvg,manualSchematicPreview} from '../.test-dist/ui/schematic-panel.js';
+import {safeManualCrossings} from '../.test-dist/core/schematic-manual-crossings.js';
 
 const card=(id,x,y,netId)=>({id,x,y,width:405,height:140,terminals:[{netId,x:x+398,y:y+62}]});
 const net=(id,x,y)=>({id,x,y});
@@ -37,7 +38,7 @@ test('moving a component recomputes its pin origin and bounded routing safely de
  const d=fixture(),moved={...d,components:[d.components[0],card('b',488,300,'N1')]};
  const r=route(moved);assert.equal(r.paths.length,2);assert.equal(r.paths[1].points[0].y,362);assert.notDeepEqual(r,route(d));
  const many={...d,components:Array.from({length:17},(_,i)=>card('a'+i,38,93+i*180,'N1'))};
- assert.deepEqual(route(many),{paths:[],junctions:[],unroutedNetIds:['N1']});
+ assert.deepEqual(route(many),{paths:[],junctions:[],crossings:[],unroutedNetIds:['N1']});
 });
 test('real manual demo emits routed SVG or explicit complete-net fallback without altering topology',()=>{
  const project=demo(),manual=enableManualSchematic(project,createSchematic(project)),d=createSchematic(manual);
@@ -53,4 +54,41 @@ test('real manual demo emits routed SVG or explicit complete-net fallback withou
  assert.ok(moved);
  assert.deepEqual(moved.wires,project.wires);
  assert.notEqual(schematicSvg(createSchematic(moved)),svg);
+});
+
+const seg=(netId,x1,y1,x2,y2)=>({netId,a:{x:x1,y:y1},b:{x:x2,y:y2}});
+const h=seg('N1',0,50,100,50),v=seg('N2',50,0,50,100);
+test('safe bridge geometry deduplicates crossings and rejects ambiguous intersections',()=>{
+ const expected=[{x:50,y:50,horizontalNet:'N1',verticalNet:'N2'}];
+ assert.deepEqual(safeManualCrossings([h,v],[]),expected);
+ assert.deepEqual(safeManualCrossings([h,v,h],[]),expected);
+ for(const s of [seg('N2',50,50,50,100),seg('N2',20,50,90,50),seg('N2',0,53,100,53),seg('N2',50,0,50,47)])
+  assert.equal(safeManualCrossings([h,s],[]),null);
+});
+test('bridge backdrop cannot conceal a branch, third stroke, neighboring bridge or obstacle',()=>{
+ for(const s of [seg('N1',50,50,50,80),seg('N1',45,50,95,50),seg('N3',60,0,60,100)])
+  assert.equal(safeManualCrossings([h,v,s],[]),null);
+ assert.equal(safeManualCrossings([h,v],[{left:61,right:70,top:48,bottom:52}]),null);
+ const lines=Array.from({length:25},(_,i)=>seg('N'+(i+2),50+i*30,0,50+i*30,100));
+ assert.equal(safeManualCrossings([seg('N1',0,50,900,50),...lines],[]),null);
+});
+test('retry recovers an omitted net through a safe bridge without changing baseline routes',()=>{
+ const d={height:700,components:[card('a',38,93,'N1'),card('b',488,93,'N2')],nets:[net('N1',1000,118),net('N2',1000,286)]};
+ const before=structuredClone(d),r=route(d);
+ assert.equal(r.paths.length,2);assert.deepEqual(r.unroutedNetIds,[]);
+ assert.deepEqual(r.crossings,[{x:976,y:241,horizontalNet:'N1',verticalNet:'N2'}]);
+ assert.deepEqual(r.paths[0],route({...d,components:[d.components[0],card('b',488,93,null)]}).paths[0]);
+ assert.equal(r.junctions.length,0);
+ assert.deepEqual(route(d),r);assert.deepEqual(d,before);
+ // A complete synthetic diagram exercises the same SVG used by drag preview and export.
+ const diagram={...d,ok:true,manualLayout:true,name:'Insulated crossing fixture',width:1220,
+  components:d.components.map((c,i)=>({...c,kind:'resistor',reference:'R'+(i+1),label:'Resistor',specification:'220 Ω',
+   terminals:[{...c.terminals[0],componentId:c.id,pinId:'a'},{netId:null,x:c.x+398,y:c.y+85,componentId:c.id,pinId:'b'}]})),
+  nets:d.nets.map((n,i)=>({...n,endpointKeys:[d.components[i].id+'::a'],boardContacts:['board::hole-'+i]})),
+  unconnectedTerminals:2,wireCount:2,insertionCount:0,warnings:[]};
+ const svg=schematicSvg(diagram),preview=manualSchematicPreview(diagram);
+ assert.equal(preview.mode,'manual-orthogonal');
+ assert.match(preview.routes,/class="sch-crossover" data-horizontal-net="N1" data-vertical-net="N2"/);
+ assert.ok(svg.includes(preview.routes));
+ assert.doesNotMatch(preview.routes,/class="sch-junction"/);
 });

@@ -32,6 +32,10 @@ function updatePreview(g:Gesture,position:Point,valid:boolean){
    node.classList.toggle('sch-focused',Boolean(focus)&&match);
    node.classList.toggle('sch-dimmed',Boolean(focus)&&!match);
   }
+  for(const node of Array.from(group.querySelectorAll('.sch-crossover'))){
+   const relevant=node.getAttribute('data-horizontal-net')===focus||node.getAttribute('data-vertical-net')===focus;
+   node.classList.toggle('sch-dimmed',Boolean(focus)&&!relevant);
+  }
  }
  g.svg.setAttribute('data-layout-preview-mode',preview.mode);
  g.previewKey=key;

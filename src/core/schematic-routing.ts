@@ -37,7 +37,7 @@ export function routeSchematic(diagram:SchematicDiagram):SchematicRoutes {
  if(diagram.manualLayout){
   const manual=routeManualSchematic(diagram);
   const reason=manual.unroutedNetIds.length?'手动布局：以下网络暂无法安全布线，仅保留完整端子编号：'+manual.unroutedNetIds.join('、')+'。':null;
-  return {mode:manual.paths.length?'orthogonal':'labels',links:[],buses:[],crossings:[],
+  return {mode:manual.paths.length?'orthogonal':'labels',links:[],buses:[],crossings:manual.crossings,
    junctions:manual.junctions,manualPaths:manual.paths,unroutedNetIds:manual.unroutedNetIds,reason};
  }
  const nets=[...diagram.nets].sort((a,b)=>a.y-b.y||a.id.localeCompare(b.id,'en'));
