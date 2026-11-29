@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {test,expect} from '@playwright/test';
 test('manual schematic corner is saved, rendered, rejected atomically and reset',async({page})=>{
  await page.goto('/');
@@ -41,4 +42,82 @@ test('manual schematic corner is saved, rendered, rejected atomically and reset'
  await page.locator('#schematic-bend-pin').selectOption('positive');
  await page.locator('[data-action="schematic-bend-reset"]').click();
  expect(await saved()).toEqual(before);
+});
+
+test('stored schematic bend handle previews, cancels and commits safely at zoom',async({page})=>{
+ await page.setViewportSize({width:1800,height:1200});
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  localStorage.removeItem('circuits:workspaces:v1');
+  localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ await page.locator('#tab-schematic').click();
+ await page.locator('#schematic-part-focus').selectOption('b1');
+ await page.locator('[data-action="schematic-layout-toggle"]').click();
+ await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-x').fill('451');
+ await page.locator('#schematic-bend-y').fill('245');
+ await page.locator('[data-action="schematic-bend-apply"]').click();
+ const before=await saved();
+ const svg=page.locator('.schematic-workspace .schematic-svg');
+ const handle=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"]');
+ const committed=svg.locator('[data-manual-route-layer] [data-route-terminal="b1::positive"]');
+ const preview=svg.locator('[data-bend-route-preview] [data-route-terminal="b1::positive"]');
+ await expect(handle).toHaveCount(1);
+ await page.locator('.schematic-workspace [data-action="schematic-zoom-in"]').click();
+ await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
+ const coords=(x:number,y:number)=>svg.evaluate((el,p)=>{
+  const q=new DOMPoint(p.x,p.y).matrixTransform((el as unknown as SVGSVGElement).getScreenCTM()!);
+  return {x:q.x,y:q.y};
+ },{x,y});
+ const gesture=async(x:number,y:number)=>{
+  const start=await coords(451,245),end=await coords(x,y);
+  expect(await page.evaluate(p=>document.elementFromPoint(p.x,p.y)?.getAttribute('data-bend-pin'),start)).toBe('positive');
+  await page.mouse.move(start.x,start.y);await page.mouse.down();
+  await page.mouse.move(end.x,end.y,{steps:6});
+ };
+ await gesture(451,255);
+ await expect(handle).toHaveAttribute('data-bend-preview','valid');
+ await expect(preview).toHaveAttribute('d',/L451 255/);
+ await expect(committed).toBeHidden();
+ expect(await saved()).toEqual(before);
+ await page.keyboard.press('Escape');await page.mouse.up();
+ await expect(preview).toHaveCount(0);await expect(committed).toBeVisible();
+ expect(await saved()).toEqual(before);
+ await gesture(501,165);
+ await expect(handle).toHaveAttribute('data-bend-preview','invalid');
+ await expect(preview).toHaveCount(0);await expect(committed).toBeVisible();
+ await page.mouse.up();
+ expect(await saved()).toEqual(before);
+ await gesture(451,255);
+ const geometry=await preview.getAttribute('d');
+ await page.mouse.up();
+ const after=await saved();
+ expect(after.parts[0].schematicBends).toEqual([{pinId:'positive',x:451,y:255}]);
+ expect(after.wires).toEqual(before.wires);
+ expect(after.parts.map(({schematicBends,...p}:any)=>p)).toEqual(before.parts.map(({schematicBends,...p}:any)=>p));
+ await expect(committed).toHaveAttribute('d',geometry!);
+ await expect(preview).toHaveCount(0);
+ await page.locator('[data-action="run"]').click();
+ await expect(handle).toHaveCount(0);
+ await page.locator('[data-action="run"]').click();
+ await expect(handle).toHaveCount(1);
+ await page.locator('#tab-circuit').click();
+ await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();await page.locator('#tab-schematic').click();
+ await expect(committed).toHaveAttribute('d',geometry!);
+ await expect(handle).toHaveAttribute('y','250');
+ const download=page.waitForEvent('download');
+ await page.locator('.schematic-workspace [data-action="schematic-export"]').click();
+ const exported=await (await download).path();
+ expect(exported).toBeTruthy();
+ const markup=await readFile(exported!,'utf8');
+ expect(markup).toContain(geometry!);
+ expect(markup).not.toContain('sch-bend-handle');
+ expect(markup).not.toContain('data-bend-route-preview');
 });

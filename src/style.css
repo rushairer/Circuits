@@ -418,3 +418,11 @@ header input[readonly]{color:#788d95}
 .schematic-svg[data-layout-preview-active] [data-manual-route-layer],
 .schematic-svg[data-layout-preview-mode] [data-manual-net-layer]{visibility:hidden}
 .schematic-svg :is([data-layout-route-preview],[data-layout-net-preview]){pointer-events:none}
+
+/* Live-only schematic bend handles are distinct from electrical junction dots. */
+.schematic-workspace .sch-bend-handle{fill:white;stroke:#148e84;stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:all;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.schematic-workspace .sch-bend-handle[data-bend-preview="valid"]{fill:#148e84;stroke:white;cursor:grabbing}
+.schematic-workspace .sch-bend-handle[data-bend-preview="invalid"]{fill:#bd4c43;stroke:white;cursor:grabbing}
+.schematic-svg[data-bend-preview-active] [data-manual-route-layer]{visibility:hidden}
+.schematic-svg [data-bend-route-preview]{pointer-events:none}
+.schematic-svg[data-layout-preview-active] [data-schematic-bend-handles]{visibility:hidden}
