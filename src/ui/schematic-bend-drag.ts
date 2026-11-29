@@ -50,7 +50,7 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
    node.append(title);layer.append(node);
   }
  }
- // Authored entry and internal legs have a reversible one-axis representation. Use
+ // Authored entry, internal and horizontal tail legs have a reversible one-axis representation. Use
  // actual routed geometry; do not offer controls on shared or unsafe strokes.
  const selected=diagram.components.find(c=>c.id===selectedPart);
  if(selected?.terminals.some(t=>t.manualBend)){

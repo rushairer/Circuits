@@ -341,7 +341,7 @@ test('internal schematic segment grip slides perpendicularly with preview and on
  await page.locator('#schematic-bend-via').fill('600,260');
  await page.locator('[data-action="schematic-bend-via"]').click();
  const svg=page.locator('.schematic-workspace .schematic-svg');
- const grip=svg.locator('.sch-segment-handle[data-bend-part="b1"][data-bend-pin="positive"][data-segment-axis="horizontal"]');
+ const grip=svg.locator('.sch-segment-handle[data-bend-part="b1"][data-bend-pin="positive"][data-segment-axis="horizontal"][data-segment-bend-index="0"]');
  await expect(grip).toHaveCount(1);
  await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
  const before=await saved();
@@ -418,4 +418,59 @@ test('single authored entry segment slides horizontally with cancellation and on
  await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
  await page.reload();await page.locator('#tab-schematic').click();expect(await saved()).toEqual(after);
+});
+
+
+test('horizontal schematic tail grip slides independently of append seed with preview and one undo',async({page})=>{
+ await page.setViewportSize({width:1800,height:1200});
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ await page.locator('#tab-schematic').click();
+ await page.locator('#schematic-part-focus').selectOption('b1');
+ await page.locator('[data-action="schematic-layout-toggle"]').click();
+ await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-x').fill('451');await page.locator('#schematic-bend-y').fill('245');
+ await page.locator('[data-action="schematic-bend-apply"]').click();
+ await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-via').fill('600,260');
+ await page.locator('[data-action="schematic-bend-via"]').click();
+ const svg=page.locator('.schematic-workspace .schematic-svg');
+ const grip=svg.locator('.sch-segment-handle[data-bend-part="b1"][data-bend-pin="positive"][data-segment-axis="horizontal"][data-segment-bend-index="1"]');
+ await expect(grip).toHaveCount(1);
+ await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
+ const before=await saved();
+ const coords=(x:number,y:number)=>svg.evaluate((el,p)=>{
+  const q=new DOMPoint(p.x,p.y).matrixTransform((el as unknown as SVGSVGElement).getScreenCTM()!);
+  return {x:q.x,y:q.y};
+ },{x,y});
+ const seed=svg.locator('.sch-bend-seed[data-bend-part="b1"][data-bend-pin="positive"][data-schematic-bend-index="2"]');
+ await expect(seed).toHaveCount(1);
+ const x=Number(await grip.getAttribute('x'))+9,y=Number(await grip.getAttribute('y'))+4;
+ expect(Math.abs(x-(Number(await seed.getAttribute('x'))+5))).toBeGreaterThanOrEqual(14);
+ const start=await coords(x,y),end=await coords(x+20,y+20);
+ const drag=async()=>{
+  expect(await page.evaluate(p=>document.elementFromPoint(p.x,p.y)?.getAttribute('data-segment-axis'),start)).toBe('horizontal');
+  await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:6});
+ };
+ const preview=svg.locator('[data-bend-route-preview] [data-route-terminal="b1::positive"]');
+ await drag();await expect(grip).toHaveAttribute('data-bend-preview','valid');
+ await expect(grip).toHaveAttribute('transform','translate(0 20)');
+ await expect(preview).toHaveAttribute('d',/L451 245 L600 245 L600 280 L\d+ 280/);
+ expect(await saved()).toEqual(before);
+ await page.keyboard.press('Escape');await page.mouse.up();expect(await saved()).toEqual(before);
+ await drag();const geometry=await preview.getAttribute('d');await page.mouse.up();
+ const after=await saved();
+ expect(after.parts[0].schematicBends).toEqual([{pinId:'positive',x:451,y:245,via:[{x:600,y:280}]}]);
+ expect(after.wires).toEqual(before.wires);
+ await expect(svg.locator('[data-manual-route-layer] [data-route-terminal="b1::positive"]')).toHaveAttribute('d',geometry!);
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();await page.locator('#tab-schematic').click();
+ expect(await saved()).toEqual(after);
 });

@@ -14,12 +14,13 @@ export function schematicSegmentGrips(path:readonly Point[],corners:readonly Poi
   return p.x>=Math.min(a.x,b.x)-14&&p.x<=Math.max(a.x,b.x)+14&&
    p.y>=Math.min(a.y,b.y)-14&&p.y<=Math.max(a.y,b.y)+14;
  });
- const add=(a:Point,b:Point,index:number,axis:SegmentAxis)=>{
-  if(Math.abs(a.x-b.x)+Math.abs(a.y-b.y)<36)return;
-  const center={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+ const add=(a:Point,b:Point,index:number,axis:SegmentAxis,fraction=0.5):boolean=>{
+  const length=Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+  if(length<36||length*Math.min(fraction,1-fraction)<18)return false;
+  const center={x:a.x+(b.x-a.x)*fraction,y:a.y+(b.y-a.y)*fraction};
   if(blocked.some(p=>nearby(center,p))||corners.some(p=>nearby(center,p))||
-     grips.some(g=>nearby(center,g.center))||otherPaths.some(p=>nearStroke(center,p)))return;
-  grips.push({index,axis,center});
+     grips.some(g=>nearby(center,g.center))||otherPaths.some(p=>nearStroke(center,p)))return false;
+  grips.push({index,axis,center});return true;
  };
  // The first vertical detour can slide by editing only the primary corner's
  // X. Require the actual pin -> escape -> primary path, not a guessed elbow.
@@ -39,6 +40,19 @@ export function schematicSegmentGrips(path:readonly Point[],corners:readonly Poi
   if(!same(elbow,b)&&(!path[cursor+2]||!same(path[cursor+2],b)))continue;
   add(a,elbow,i,'horizontal');
   if(!same(elbow,b))add(elbow,b,i+1,'vertical');
+ }
+ // The last authored corner controls the horizontal tail before the
+ // automatically chosen label approach. Keep the final vertical lane and
+ // label entry automatic. Try alternate positions around the append seed.
+ const last=corners.at(-1);
+ if(last&&path.length>=4){
+  const [a,elbow,approach,label]=path.slice(-4);
+  if(same(a,last)&&a.x<elbow.x&&a.y===elbow.y&&elbow.x===approach.x&&
+     elbow.y!==approach.y&&approach.x<label.x&&approach.y===label.y){
+   for(const fraction of [0.5,1/3,2/3]){
+    if(add(a,elbow,corners.length-1,'horizontal',fraction))break;
+   }
+  }
  }
  return grips;
 }
