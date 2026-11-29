@@ -1,3 +1,4 @@
+import { editSchematicBend } from './core/schematic-bend-edit.js';
 import './style.css';
 import { bindCanvasPointers, type CanvasClick, type CanvasPointer } from './ui/pointer-input.js';
 import { DEFAULT_WIRE_COLOR, WIRE_COLOR_PRESETS, wireColorForDigit, wireColorOptions } from './core/wire-colors.js';
@@ -1103,7 +1104,12 @@ function syncSchematicLayout(){
   '<button type="button" data-action="schematic-layout-toggle" '+(locked?'disabled':'')+'>'+(diagram.manualLayout?'恢复自动布局':'启用手动布局')+'</button>'+
   (diagram.manualLayout&&c?'<fieldset '+(locked?'disabled':'')+'><label for="schematic-layout-x">X 坐标</label><input type="number" step="1" min="38" max="8000" id="schematic-layout-x" value="'+c.x+'"/>'+
    '<label for="schematic-layout-y">Y 坐标</label><input type="number" step="1" min="93" max="20000" id="schematic-layout-y" value="'+c.y+'"/>'+
-   '<button type="button" data-action="schematic-layout-move">移动所选元件</button></fieldset>':'')+
+   '<button type="button" data-action="schematic-layout-move">移动所选元件</button></fieldset>'+
+   '<fieldset '+(locked?'disabled':'')+'><legend>引脚线路折点</legend><p>为一个真实引脚指定独立正交拐角。坐标必须位于元件右侧且避开其他器件及线路；不会修改物理导线。</p>'+
+   '<label for="schematic-bend-pin">引脚</label><select id="schematic-bend-pin">'+c.terminals.map(t=>'<option value="'+escape(t.pinId)+'">'+escape(t.pinId+' · '+(t.netId??'NC')+(t.manualBend?' · '+t.manualBend.x+', '+t.manualBend.y:''))+'</option>').join('')+'</select>'+
+   '<label for="schematic-bend-x">折点 X</label><input id="schematic-bend-x" type="number" step="1" placeholder="'+(c.x+c.width+8)+'"/>'+
+   '<label for="schematic-bend-y">折点 Y</label><input id="schematic-bend-y" type="number" step="1" placeholder="'+(c.y+c.height+16)+'"/>'+
+   '<button type="button" data-action="schematic-bend-apply">应用折点</button><button type="button" data-action="schematic-bend-reset">恢复该引脚自动布线</button></fieldset>':'')+
   '<p id="schematic-layout-status" role="status">'+(locked?'请先停止仿真或 Arduino 预览。':'')+'</p></div>';
 }
 function editSchematicLayout(move:boolean){
@@ -1120,6 +1126,22 @@ function editSchematicLayout(move:boolean){
  if(next===project)return;
  const before=copy();project=next;commitVisualEdit(before);
  if(move)applySchematicPartFocus(true);
+}
+function applySchematicBend(reset:boolean){
+ if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return;
+ const diagram=createSchematic(project);
+ if(!diagram.ok||!diagram.manualLayout)return;
+ const pin=app.querySelector<HTMLSelectElement>('#schematic-bend-pin');
+ const x=app.querySelector<HTMLInputElement>('#schematic-bend-x'),y=app.querySelector<HTMLInputElement>('#schematic-bend-y');
+ const status=app.querySelector<HTMLElement>('#schematic-layout-status');
+ if(!pin||!status)return;
+ const next=reset?editSchematicBend(project,diagram,schematicFocusPart,pin.value,null):
+   x?.value.trim()&&y?.value.trim()?editSchematicBend(project,diagram,schematicFocusPart,pin.value,{x:Number(x.value),y:Number(y.value)}):null;
+ if(!next){status.textContent='折点无效或无法安全布线，未修改工程。';return;}
+ if(next===project){status.textContent='没有需要保存的修改。';return;}
+ const before=copy();project=next;commitVisualEdit(before);
+ const current=app.querySelector<HTMLElement>('#schematic-layout-status');
+ if(current)current.textContent=reset?'已恢复该引脚自动布线。':'已保存引脚折点，可在电路视图撤销。';
 }
 /** Capture the current manual projection, never the physical component coordinates.
  * Preview validation uses the same collision and coordinate rules as numeric edits. */
@@ -1674,6 +1696,8 @@ function handleClick(e:CanvasClick){
  case 'schematic-apply-properties':applySchematicProperties();break;
  case 'schematic-layout-toggle':editSchematicLayout(false);break;
  case 'schematic-layout-move':editSchematicLayout(true);break;
+ case 'schematic-bend-apply':applySchematicBend(false);break;
+ case 'schematic-bend-reset':applySchematicBend(true);break;
  case 'quick-toggle-switch':
  case 'toggle-switch':{
    const c=project.parts.find(p=>p.id===selection);

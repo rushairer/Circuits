@@ -1,0 +1,55 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {demo,validProject} from '../.test-dist/model.js';
+import {createSchematic} from '../.test-dist/core/schematic.js';
+import {enableManualSchematic,resetManualSchematic,moveSchematicComponent} from '../.test-dist/core/schematic-layout.js';
+import {editSchematicBend} from '../.test-dist/core/schematic-bend-edit.js';
+import {routeManualSchematic} from '../.test-dist/core/schematic-manual-routing.js';
+import {schematicSvg,manualSchematicPreview} from '../.test-dist/ui/schematic-panel.js';
+
+function fixture(){
+ const original=demo();
+ original.parts=original.parts.slice(0,2);original.wires=original.wires.slice(0,1);
+ return {original,manual:enableManualSchematic(original,createSchematic(original))};
+}
+test('one stored real-pin corner is orthogonal, independent, exported and reversible',()=>{
+ const {original,manual}=fixture(),diagram=createSchematic(manual);
+ const point={x:451,y:245},next=editSchematicBend(manual,diagram,'b1','positive',point);
+ assert.ok(next);assert.ok(validProject(next));
+ assert.deepEqual(next.parts[0].schematicBends,[{pinId:'positive',...point}]);
+ assert.deepEqual(next.wires,original.wires);
+ assert.deepEqual(next.parts.map(({schematicBends,...p})=>p),manual.parts);
+ const updated=createSchematic(JSON.parse(JSON.stringify(next))),r=routeManualSchematic(updated);
+ assert.deepEqual(r.unroutedNetIds,[]);
+ const path=r.paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(path.points.some(p=>p.x===point.x&&p.y===point.y));
+ assert.ok(path.points.slice(1).every((p,i)=>p.x===path.points[i].x||p.y===path.points[i].y));
+ assert.match(schematicSvg(updated),/data-route-terminal="b1::positive"/);
+ assert.ok(schematicSvg(updated).includes(manualSchematicPreview(updated).routes));
+ assert.equal(editSchematicBend(next,updated,'b1','positive',point),next);
+ assert.deepEqual(editSchematicBend(next,updated,'b1','positive',null),manual);
+ assert.deepEqual(resetManualSchematic(next),original);
+});
+test('invalid, NC and obstructed edits are atomic; imported values are bounded',()=>{
+ const {manual}=fixture(),d=createSchematic(manual),before=structuredClone(manual);
+ for(const p of [{x:100,y:245},{x:500,y:160},{x:451,y:155},{x:451,y:NaN},{x:451,y:100000}])
+  assert.equal(editSchematicBend(manual,d,'b1','positive',p),null);
+ assert.equal(editSchematicBend(manual,d,'b1','negative',{x:451,y:245}),null);
+ assert.deepEqual(manual,before);
+ const bad=structuredClone(manual);bad.parts[0].schematicBends=[{pinId:'bogus',x:451,y:245}];
+ assert.equal(validProject(bad),false);
+ bad.parts[0].schematicBends=[{pinId:'positive',x:451,y:245},{pinId:'positive',x:451,y:246}];
+ assert.equal(validProject(bad),false);
+});
+test('moving a component can invalidate a stored corner; reset recovers without changing connectivity',()=>{
+ const {manual}=fixture(),d=createSchematic(manual);
+ const next=editSchematicBend(manual,d,'b1','positive',{x:451,y:245});
+ assert.ok(next);
+ const moved=moveSchematicComponent(next,createSchematic(next),'b1',{x:200,y:300});
+ assert.ok(moved);
+ const projection=createSchematic(moved);
+ assert.ok(routeManualSchematic(projection).unroutedNetIds.includes(projection.components.find(c=>c.id==='b1').terminals[0].netId));
+ const reset=editSchematicBend(moved,projection,'b1','positive',null);
+ assert.ok(reset);assert.deepEqual(reset.wires,manual.wires);
+ assert.equal(reset.parts[0].schematicBends,undefined);
+});

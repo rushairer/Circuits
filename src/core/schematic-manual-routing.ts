@@ -2,7 +2,7 @@ import type { SchematicDiagram } from './schematic.js';
 import type { SchematicCrossing } from './schematic-routing.js';
 import { bounds,pad,intersects,safeManualCrossings,type Point,type Segment } from './schematic-manual-crossings.js';
 
-export interface ManualPath {netId:string;points:Point[]}
+export interface ManualPath {netId:string;componentId:string;pinId:string;points:Point[]}
 export interface ManualRoutes {paths:ManualPath[];junctions:{netId:string;x:number;y:number}[];crossings:SchematicCrossing[];unroutedNetIds:string[]}
 const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y;
 const segments=(p:ManualPath):Segment[]=>p.points.slice(1).map((b,i)=>({a:p.points[i],b,netId:p.netId})).filter(s=>!same(s.a,s.b));
@@ -26,7 +26,11 @@ export function routeManualSchematic(diagram:SchematicDiagram):ManualRoutes {
   let pendingCrossings=crossings;
   for(const {c,t} of pins){
    const start={x:t.x,y:t.y},finish={x:net.x,y:net.y};
-   const startX=c.x+c.width+8;
+   const bend=t.manualBend;
+   const startX=bend?.x??c.x+c.width+8;
+   // A stored corner is a constraint, never an electrical endpoint.
+   if(bend&&(!Number.isInteger(bend.x)||!Number.isInteger(bend.y)||
+      startX<c.x+c.width+8||bend.y<89||bend.y>diagram.height-8||bend.y===start.y))return false;
    const obstacle=(s:Segment,first:boolean,last:boolean)=>{
     const r=bounds(s.a,s.b);
     return cards.some(o=>!(first&&o.id===c.id)&&intersects(r,o.rect))||
@@ -37,10 +41,10 @@ export function routeManualSchematic(diagram:SchematicDiagram):ManualRoutes {
    const candidates:{path:ManualPath;ss:Segment[];cost:number}[]=[];
    // The source always exits its real right-side pin; the final lead enters
    // the matching net label from the left. Try deterministic detour corridors.
-   for(const y of rows)for(let lane=8;lane<=56;lane+=8){
-    const endX=net.x-lane;if(endX<startX)continue;
+   for(const y of bend?[bend.y]:rows)for(let lane=8;lane<=56;lane+=8){
+    const endX=net.x-lane;if(endX<startX||(bend&&endX===startX))continue;
     const raw=[start,{x:startX,y:start.y},{x:startX,y},{x:endX,y},{x:endX,y:finish.y},finish];
-    const candidate:ManualPath={netId:net.id,points:raw.filter((p,i)=>i===0||!same(p,raw[i-1]))};
+    const candidate:ManualPath={netId:net.id,componentId:c.id,pinId:t.pinId,points:raw.filter((p,i)=>i===0||!same(p,raw[i-1]))};
     const ss=segments(candidate);
     const cost=ss.reduce((n,s)=>n+length(s),0)+ss.length*8;
     if((!allowCrossings&&cost>=bestCost)||ss.some((s,i)=>obstacle(s,i===0,i===ss.length-1)))continue;

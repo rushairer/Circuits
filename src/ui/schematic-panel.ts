@@ -66,6 +66,7 @@ const STYLE='<style>'+
 function svgRouteMarkup(routing:ReturnType<typeof routeSchematic>):string {
  return routing.mode==='orthogonal'?[
    ...(routing.manualPaths??[]).map(path=>'<path class="sch-link" data-schematic-net="'+escape(path.netId)+'" '+
+     'data-route-terminal="'+escape(path.componentId+'::'+path.pinId)+'" '+
      'd="'+path.points.map((point,i)=>(i?'L':'M')+point.x+' '+point.y).join(' ')+'" stroke="'+colorFor(path.netId)+'"/>'),
    ...routing.links.map(line=>'<path class="sch-link" data-schematic-net="'+escape(line.netId)+'" '+
      'd="M'+line.x1+' '+line.y+' H'+line.x2+'" stroke="'+colorFor(line.netId)+'"/>'),

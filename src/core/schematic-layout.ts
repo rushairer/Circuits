@@ -12,6 +12,7 @@ const overlaps=(a:Card,b:Card)=>a.x<b.x+b.width+18&&b.x<a.x+a.width+18&&a.y<b.y+
  * get vacant slots; the separate router may fall back to net labels. */
 export function manualSchematic(project:Project,diagram:SchematicDiagram):SchematicDiagram {
  const positions=new Map(project.parts.map(p=>[p.id,p.schematicPosition]));
+ const bends=new Map(project.parts.map(p=>[p.id,p.schematicBends]));
  if(!diagram.components.some(c=>positions.has(c.id)&&positions.get(c.id)))return diagram;
  const occupied:Card[]=[];
  const resolved=new Map<string,Position>();
@@ -39,7 +40,12 @@ export function manualSchematic(project:Project,diagram:SchematicDiagram):Schema
  }
  const components=diagram.components.map(c=>{
   const p=resolved.get(c.id)!;
-  return {...c,...p,terminals:c.terminals.map(t=>({...t,x:t.x+p.x-c.x,y:t.y+p.y-c.y}))};
+  return {...c,...p,terminals:c.terminals.map(t=>{
+   const {manualBend:previous,...terminal}=t;
+   const bend=bends.get(c.id)?.find(b=>b.pinId===t.pinId);
+   return {...terminal,x:t.x+p.x-c.x,y:t.y+p.y-c.y,
+    ...(bend&&t.netId?{manualBend:{x:bend.x,y:bend.y}}:{})};
+  })};
  });
  const netX=Math.max(770,...components.map(c=>c.x+c.width+65));
  const nets=diagram.nets.map((n,i)=>({...n,x:netX,y:118+56*i}));
@@ -66,8 +72,8 @@ export function moveSchematicComponent(project:Project,diagram:SchematicDiagram,
  return {...project,parts:project.parts.map(p=>positions.has(p.id)?{...p,schematicPosition:{...positions.get(p.id)!}}:p)};
 }
 export function resetManualSchematic(project:Project):Project {
- if(!project.parts.some(p=>p.schematicPosition))return project;
+ if(!project.parts.some(p=>p.schematicPosition||p.schematicBends))return project;
  return {...project,parts:project.parts.map(p=>{
-  const {schematicPosition,...rest}=p;return schematicPosition?rest:p;
+  const {schematicPosition,schematicBends,...rest}=p;return schematicPosition||schematicBends?rest:p;
  })};
 }
