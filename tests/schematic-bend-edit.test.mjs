@@ -151,3 +151,28 @@ test('selected routed tail exposes an unstored append seed and appends atomicall
  assert.equal(schematicBendDragOrigin(fullLayout,'b1','positive','b1',4),null);
  assert.equal(editSchematicBendAt(full,fullLayout,'b1','positive',4,{x:820,y:300}),null);
 });
+
+test('internal segment grips use exact routed legs and reject ambiguous targets',async()=>{
+ const {schematicSegmentGrips,constrainSchematicSegmentPoint}=await import('../.test-dist/core/schematic-segment-grips.js');
+ const a={x:451,y:245},b={x:600,y:300},elbow={x:600,y:245};
+ const path=[{x:436,y:155},{x:451,y:155},a,elbow,b,{x:900,y:300}];
+ const expected=[{index:0,axis:'horizontal',center:{x:525.5,y:245}},{index:1,axis:'vertical',center:{x:600,y:272.5}}];
+ assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[]),expected);
+ assert.deepEqual(schematicSegmentGrips(path,[a,b],[expected[0].center],[]),[expected[1]]);
+ assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[[{x:525,y:200},{x:525,y:300}]]),[expected[1]]);
+ assert.deepEqual(schematicSegmentGrips(path,[a,b],[],[[elbow,b]]),[expected[0]]);
+ assert.deepEqual(schematicSegmentGrips([a,b],[a,b],[],[]),[]);
+ assert.deepEqual(schematicSegmentGrips(path,[a],[],[]),[]);
+ assert.deepEqual(constrainSchematicSegmentPoint(a,{x:471,y:265},'horizontal'),{x:451,y:265});
+ assert.deepEqual(constrainSchematicSegmentPoint(b,{x:620,y:280},'vertical'),{x:620,y:300});
+ const {manual}=fixture(),first=editSchematicBend(manual,createSchematic(manual),'b1','positive',a,[{x:600,y:260}]);
+ assert.ok(first);
+ const d=createSchematic(first),r=routeManualSchematic(d);
+ const own=r.paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(own);
+ const grip=schematicSegmentGrips(own.points,[a,{x:600,y:260}],r.junctions.concat(r.crossings),r.paths.filter(p=>p!==own).map(p=>p.points)).find(g=>g.axis==='horizontal');
+ assert.ok(grip);
+ const moved=editSchematicBendAt(first,d,'b1','positive',grip.index,constrainSchematicSegmentPoint(a,{x:471,y:265},grip.axis));
+ assert.ok(moved);assert.ok(validProject(moved));assert.deepEqual(moved.wires,first.wires);
+ assert.deepEqual(moved.parts[0].schematicBends,[{pinId:'positive',x:451,y:265,via:[{x:600,y:260}]}]);
+});

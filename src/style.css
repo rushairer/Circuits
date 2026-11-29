@@ -430,3 +430,10 @@ header input[readonly]{color:#788d95}
 /* A dashed escape-stub control creates a corner only after a validated drag. */
 .schematic-workspace .sch-bend-seed{stroke-dasharray:2 2;fill:#f8fbfc}
 .schematic-workspace .sch-bend-seed[data-bend-preview]{stroke-dasharray:none}
+
+/* Internal segment grips are live-only and cannot delete a corner on double click. */
+.schematic-workspace .sch-segment-handle{fill:#e2f3f0;stroke:#148e84;stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:all;touch-action:none;user-select:none;-webkit-user-select:none}
+.schematic-workspace .sch-segment-handle[data-segment-axis="horizontal"]{cursor:ns-resize}
+.schematic-workspace .sch-segment-handle[data-segment-axis="vertical"]{cursor:ew-resize}
+.schematic-workspace .sch-segment-handle[data-bend-preview="valid"]{fill:#148e84;stroke:white}
+.schematic-workspace .sch-segment-handle[data-bend-preview="invalid"]{fill:#bd4c43;stroke:white}
