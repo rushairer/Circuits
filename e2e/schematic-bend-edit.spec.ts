@@ -180,3 +180,39 @@ test('drag selected automatic escape stub to create a corner, then double-click 
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(before);
 });
+
+test('additional manual corners can be authored and cleared independently',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ await page.locator('#tab-schematic').click();
+ await page.locator('#schematic-part-focus').selectOption('b1');
+ await page.locator('[data-action="schematic-layout-toggle"]').click();
+ await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-x').fill('451');await page.locator('#schematic-bend-y').fill('245');
+ await page.locator('[data-action="schematic-bend-apply"]').click();
+ const before=await saved();
+ await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-via').fill('600,260;720,280');
+ await page.locator('[data-action="schematic-bend-via"]').click();
+ const route=page.locator('.schematic-workspace [data-route-terminal="b1::positive"]');
+ await expect(route).toHaveAttribute('d',/L600 260.*L720 280/);
+ const after=await saved();
+ expect(after.parts[0].schematicBends[0].via).toEqual([{x:600,y:260},{x:720,y:280}]);
+ expect(after.wires).toEqual(before.wires);
+ await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-via').fill('500,160');
+ await page.locator('[data-action="schematic-bend-via"]').click();
+ await expect(page.locator('#schematic-layout-status')).toContainText('未修改工程');expect(await saved()).toEqual(after);
+ await page.reload();await page.locator('#tab-schematic').click();
+ await expect(route).toHaveAttribute('d',/L600 260.*L720 280/);
+ await page.locator('#schematic-part-focus').selectOption('b1');await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-via').fill('');await page.locator('[data-action="schematic-bend-via"]').click();
+ expect(await saved()).toEqual(before);
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(after);
+});

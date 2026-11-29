@@ -1,3 +1,4 @@
+import { MAX_SCHEMATIC_VIA } from '../model.js';
 import type { SchematicDiagram } from './schematic.js';
 import type { SchematicCrossing } from './schematic-routing.js';
 import { bounds,pad,intersects,safeManualCrossings,type Point,type Segment } from './schematic-manual-crossings.js';
@@ -28,6 +29,19 @@ export function routeManualSchematic(diagram:SchematicDiagram):ManualRoutes {
    const start={x:t.x,y:t.y},finish={x:net.x,y:net.y};
    const bend=t.manualBend;
    const startX=bend?.x??c.x+c.width+8;
+   const via=bend?.via??[];
+   if(via.length>MAX_SCHEMATIC_VIA)return false;
+   let lastX=startX;
+   for(const point of via){
+    if(!Number.isInteger(point.x)||!Number.isInteger(point.y)||point.x<=lastX||point.x>8500||point.y<89||point.y>diagram.height-8)return false;
+    lastX=point.x;
+   }
+   // Each authored point is reached horizontally then vertically, in order.
+   const detour:Point[]=[];
+   if(bend){
+    let previous:Point=bend;
+    for(const point of via){detour.push({x:point.x,y:previous.y},{x:point.x,y:point.y});previous=point;}
+   }
    // A stored corner is a constraint, never an electrical endpoint.
    if(bend&&(!Number.isInteger(bend.x)||!Number.isInteger(bend.y)||
       startX<c.x+c.width+8||bend.y<89||bend.y>diagram.height-8||bend.y===start.y))return false;
@@ -42,8 +56,9 @@ export function routeManualSchematic(diagram:SchematicDiagram):ManualRoutes {
    // The source always exits its real right-side pin; the final lead enters
    // the matching net label from the left. Try deterministic detour corridors.
    for(const y of bend?[bend.y]:rows)for(let lane=8;lane<=56;lane+=8){
-    const endX=net.x-lane;if(endX<startX||(bend&&endX===startX))continue;
-    const raw=[start,{x:startX,y:start.y},{x:startX,y},{x:endX,y},{x:endX,y:finish.y},finish];
+    const endX=net.x-lane;if(endX<lastX||(bend&&endX===lastX))continue;
+    const lastY=via.at(-1)?.y??y;
+    const raw=[start,{x:startX,y:start.y},{x:startX,y},...detour,{x:endX,y:lastY},{x:endX,y:finish.y},finish];
     const candidate:ManualPath={netId:net.id,componentId:c.id,pinId:t.pinId,points:raw.filter((p,i)=>i===0||!same(p,raw[i-1]))};
     const ss=segments(candidate);
     const cost=ss.reduce((n,s)=>n+length(s),0)+ss.length*8;

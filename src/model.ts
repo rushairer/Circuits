@@ -2,7 +2,8 @@ export type Kind = 'battery' | 'resistor' | 'led' | 'breadboard' | 'arduino' | '
 export type LedColor='red'|'green'|'yellow'|'orange'|'blue'|'white';
 /** Resistor input prefix; electrical values remain stored in ohms. */
 export type ResistanceUnit='p'|'n'|'u'|'m'|'ohm'|'k'|'M'|'G';
-export interface SchematicBend { pinId:string; x:number; y:number }
+export const MAX_SCHEMATIC_VIA=3;
+export interface SchematicBend { pinId:string; x:number; y:number; via?:{x:number;y:number}[] }
 export interface Part { id:string; kind:Kind; x:number; y:number; value?:number; name?:string; resistanceUnit?:ResistanceUnit; initialVolts?:number; closed?:boolean; contactOhms?:number; rotation:number; ledColor?:LedColor; schematicPosition?:{x:number;y:number}; schematicBends?:SchematicBend[] }
 export interface Endpoint { componentId:string; pinId:string }
 /** Wire connector types affect drawing hardware only, never electrical connectivity. */
@@ -64,6 +65,14 @@ export function validProject(v:unknown):v is Project {
      for(const b of bends){
        if(!b||typeof b.pinId!=='string'||!Object.hasOwn(pins[c.kind],b.pinId)||usedPins.has(b.pinId)||
           !Number.isInteger(b.x)||!Number.isInteger(b.y)||b.x<38||b.x>8500||b.y<89||b.y>20500)return false;
+       if(b.via!==undefined){
+         if(!Array.isArray(b.via)||b.via.length>MAX_SCHEMATIC_VIA)return false;
+         let x=b.x;
+         for(const point of b.via){
+           if(!point||!Number.isInteger(point.x)||!Number.isInteger(point.y)||point.x<=x||point.x>8500||point.y<89||point.y>20500)return false;
+           x=point.x;
+         }
+       }
        usedPins.add(b.pinId);
      }
    }

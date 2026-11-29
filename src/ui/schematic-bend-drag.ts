@@ -37,7 +37,7 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
   node.setAttribute('data-bend-part',component.id);node.setAttribute('data-bend-pin',terminal.pinId);
   node.setAttribute('x',String(bend.x-5));node.setAttribute('y',String(bend.y-5));
   node.setAttribute('width','10');node.setAttribute('height','10');node.setAttribute('rx','2');
-  const title=document.createElementNS(ns,'title');title.textContent=(authored?'拖动折点；双击恢复自动布线 ':'拖动创建折点 ')+component.reference+' / '+terminal.pinId;
+  const title=document.createElementNS(ns,'title');title.textContent=(authored?'拖动首个折点；双击清除该引脚全部折点 ':'拖动创建折点 ')+component.reference+' / '+terminal.pinId;
   node.append(title);layer.append(node);
  }
  svg.append(layer);

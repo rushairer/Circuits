@@ -1,4 +1,4 @@
-import type { Project } from '../model.js';
+import { MAX_SCHEMATIC_VIA, type Project } from '../model.js';
 import type { SchematicDiagram } from './schematic.js';
 import { manualSchematic } from './schematic-layout.js';
 import { routeManualSchematic } from './schematic-manual-routing.js';
@@ -12,36 +12,62 @@ export function schematicBendDragOrigin(diagram:SchematicDiagram,id:string,pinId
  const c=diagram.components.find(c=>c.id===id);
  const t=c?.terminals.find(t=>t.pinId===pinId);
  if(!c||!t?.netId)return null;
- if(t.manualBend)return {...t.manualBend};
+ if(t.manualBend)return {x:t.manualBend.x,y:t.manualBend.y};
  if(id!==selectedPart)return null;
  return {x:c.x+c.width+8,y:t.y};
 }
 
-/** One independent pinned detour corner per actual device terminal.
+/** Independent ordered detour corners per actual device terminal.
  * Reject an edit that cannot be rendered, or hides a previously routed net.
  * Reset remains possible for stale or imported corners. */
-export function editSchematicBend(project:Project,diagram:SchematicDiagram,id:string,pinId:string,point:Point|null):Project|null {
+export function editSchematicBend(project:Project,diagram:SchematicDiagram,id:string,pinId:string,point:Point|null,additional?:readonly Point[]):Project|null {
  if(!diagram.manualLayout)return null;
  const component=diagram.components.find(c=>c.id===id);
  const terminal=component?.terminals.find(t=>t.pinId===pinId);
  const part=project.parts.find(p=>p.id===id&&p.kind!=='breadboard');
  if(!component||!terminal||!part)return null;
  const existing=part.schematicBends??[],old=existing.find(b=>b.pinId===pinId);
+ const via=additional??old?.via??[];
  if(point){
   if(!terminal.netId||!Number.isInteger(point.x)||!Number.isInteger(point.y)||
      point.x<component.x+component.width+8||point.x>8500||point.y<89||point.y>20500||
      point.y>diagram.height-8||point.y===terminal.y)return null;
-  if(old?.x===point.x&&old.y===point.y)return project;
+  if(via.length>MAX_SCHEMATIC_VIA)return null;
+  let x=point.x;
+  for(const p of via){
+   if(!p||!Number.isInteger(p.x)||!Number.isInteger(p.y)||p.x<=x||p.x>8500||p.y<89||p.y>diagram.height-8||p.y>20500)return null;
+   x=p.x;
+  }
+  if(old?.x===point.x&&old.y===point.y&&JSON.stringify(old.via??[])===JSON.stringify(via))return project;
  }else if(!old)return project;
  const bends=existing.filter(b=>b.pinId!==pinId);
- if(point)bends.push({pinId,x:point.x,y:point.y});
+ if(point)bends.push({pinId,x:point.x,y:point.y,...(via.length?{via:via.map(p=>({x:p.x,y:p.y}))}:{})});
  const {schematicBends,...rest}=part;
  const next={...project,parts:project.parts.map(p=>p===part?(bends.length?{...rest,schematicBends:bends}:rest):p)};
  if(!point)return next;
  const before=routeManualSchematic(diagram);
  const after=routeManualSchematic(manualSchematic(next,diagram));
  const path=after.paths.find(p=>p.componentId===id&&p.pinId===pinId);
- if(!path||!path.points.some(p=>p.x===point.x&&p.y===point.y)||
-    after.unroutedNetIds.some(net=>!before.unroutedNetIds.includes(net)))return null;
+ if(!path||after.unroutedNetIds.some(net=>!before.unroutedNetIds.includes(net)))return null;
+ let index=-1;
+ for(const corner of [point,...via]){
+  index=path.points.findIndex((p,i)=>i>index&&p.x===corner.x&&p.y===corner.y);
+  if(index<0)return null;
+ }
  return next;
+}
+
+/** Parse a complete additional-corner list, not a partial or silently truncated edit. */
+export function parseSchematicVia(raw:string):Point[]|null {
+ if(raw.length>128)return null;
+ if(!raw.trim())return [];
+ const entries=raw.split(';');
+ if(entries.length>MAX_SCHEMATIC_VIA)return null;
+ const points:Point[]=[];
+ for(const entry of entries){
+  const match=/^\s*(\d{1,5})\s*,\s*(\d{1,5})\s*$/.exec(entry);
+  if(!match)return null;
+  points.push({x:Number(match[1]),y:Number(match[2])});
+ }
+ return points;
 }

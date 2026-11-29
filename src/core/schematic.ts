@@ -14,7 +14,7 @@ export interface SchematicTerminal {
  componentId:string;
  pinId:string;
  netId:string|null;
- manualBend?:{x:number;y:number};
+ manualBend?:{x:number;y:number;via?:{x:number;y:number}[]};
  x:number;
  y:number;
 }

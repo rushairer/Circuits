@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {demo,validProject} from '../.test-dist/model.js';
 import {createSchematic} from '../.test-dist/core/schematic.js';
 import {enableManualSchematic,resetManualSchematic,moveSchematicComponent} from '../.test-dist/core/schematic-layout.js';
-import {editSchematicBend,schematicBendDragOrigin} from '../.test-dist/core/schematic-bend-edit.js';
+import {editSchematicBend,schematicBendDragOrigin,parseSchematicVia} from '../.test-dist/core/schematic-bend-edit.js';
 import {routeManualSchematic} from '../.test-dist/core/schematic-manual-routing.js';
 import {schematicSvg,manualSchematicPreview} from '../.test-dist/ui/schematic-panel.js';
 
@@ -66,4 +66,34 @@ test('selected routed terminal has an unstored escape seed; creation uses the ca
  assert.ok(next);assert.deepEqual(next.wires,manual.wires);
  assert.deepEqual(schematicBendDragOrigin(createSchematic(next),'b1','positive',''),{x:451,y:245});
  assert.equal(manual.parts[0].schematicBends,undefined);
+});
+
+test('ordered additional corners are persisted, constrained and preserved by first-handle edits',()=>{
+ const {manual}=fixture(),d=createSchematic(manual);
+ const first={x:451,y:245},via=[{x:600,y:260},{x:720,y:280}];
+ const next=editSchematicBend(manual,d,'b1','positive',first,via);
+ assert.ok(next);assert.ok(validProject(next));
+ assert.deepEqual(next.parts[0].schematicBends,[{pinId:'positive',...first,via}]);
+ const loaded=createSchematic(JSON.parse(JSON.stringify(next)));
+ const path=routeManualSchematic(loaded).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(path);let i=-1;
+ for(const p of [first,...via]){i=path.points.findIndex((q,j)=>j>i&&q.x===p.x&&q.y===p.y);assert.ok(i>=0);}
+ assert.ok(path.points.slice(1).every((p,i)=>p.x===path.points[i].x||p.y===path.points[i].y));
+ assert.match(schematicSvg(loaded),/L600 260.*L720 280/);
+ const moved=editSchematicBend(next,loaded,'b1','positive',{x:451,y:255});
+ assert.ok(moved);assert.deepEqual(moved.parts[0].schematicBends[0].via,via);
+ assert.deepEqual(moved.wires,manual.wires);
+ assert.equal(editSchematicBend(next,loaded,'b1','positive',first,via),next);
+ assert.equal(editSchematicBend(next,loaded,'b1','positive',first,[{x:500,y:160}]),null);
+ assert.equal(editSchematicBend(next,loaded,'b1','positive',first,[{x:450,y:260}]),null);
+ const malformed=structuredClone(next);malformed.parts[0].schematicBends[0].via=[{x:600,y:260},{x:600,y:280}];
+ assert.equal(validProject(malformed),false);
+ const cleared=editSchematicBend(next,loaded,'b1','positive',first,[]);
+ assert.ok(cleared);assert.deepEqual(cleared.parts[0].schematicBends,[{pinId:'positive',...first}]);
+ assert.deepEqual(editSchematicBend(next,loaded,'b1','positive',null),manual);
+});
+test('additional-corner text parser rejects malformed or excessive lists',()=>{
+ assert.deepEqual(parseSchematicVia(' 600,260; 720,280 '),[{x:600,y:260},{x:720,y:280}]);
+ assert.deepEqual(parseSchematicVia(' '),[]);
+ for(const text of ['600,','600,260;','600,260;700,280;800,300;900,320','NaN,10','1.5,2','-5,2'])assert.equal(parseSchematicVia(text),null);
 });
