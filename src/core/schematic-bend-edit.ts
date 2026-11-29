@@ -5,6 +5,18 @@ import { routeManualSchematic } from './schematic-manual-routing.js';
 
 type Point={x:number;y:number};
 
+/** Seed an editable corner on the real escape stub of a routed terminal.
+ * The seed itself is not a stored bend: a drag must pass the normal validator. */
+export function schematicBendDragOrigin(diagram:SchematicDiagram,id:string,pinId:string,selectedPart:string):Point|null {
+ if(!diagram.manualLayout)return null;
+ const c=diagram.components.find(c=>c.id===id);
+ const t=c?.terminals.find(t=>t.pinId===pinId);
+ if(!c||!t?.netId)return null;
+ if(t.manualBend)return {...t.manualBend};
+ if(id!==selectedPart)return null;
+ return {x:c.x+c.width+8,y:t.y};
+}
+
 /** One independent pinned detour corner per actual device terminal.
  * Reject an edit that cannot be rendered, or hides a previously routed net.
  * Reset remains possible for stale or imported corners. */

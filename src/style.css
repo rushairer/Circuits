@@ -426,3 +426,7 @@ header input[readonly]{color:#788d95}
 .schematic-svg[data-bend-preview-active] [data-manual-route-layer]{visibility:hidden}
 .schematic-svg [data-bend-route-preview]{pointer-events:none}
 .schematic-svg[data-layout-preview-active] [data-schematic-bend-handles]{visibility:hidden}
+
+/* A dashed escape-stub control creates a corner only after a validated drag. */
+.schematic-workspace .sch-bend-seed{stroke-dasharray:2 2;fill:#f8fbfc}
+.schematic-workspace .sch-bend-seed[data-bend-preview]{stroke-dasharray:none}

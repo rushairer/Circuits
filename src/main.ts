@@ -1,5 +1,5 @@
 import { createSchematicBendDrag,isSchematicBendDragTarget,syncSchematicBendHandles } from './ui/schematic-bend-drag.js';
-import { editSchematicBend } from './core/schematic-bend-edit.js';
+import { editSchematicBend,schematicBendDragOrigin } from './core/schematic-bend-edit.js';
 import './style.css';
 import { bindCanvasPointers, type CanvasClick, type CanvasPointer } from './ui/pointer-input.js';
 import { DEFAULT_WIRE_COLOR, WIRE_COLOR_PRESETS, wireColorForDigit, wireColorOptions } from './core/wire-colors.js';
@@ -1102,13 +1102,13 @@ function syncSchematicLayout(){
  const c=diagram.components.find(c=>c.id===schematicFocusPart);
  const locked=isRunning||Boolean(unoPreview?.ok);
  app.querySelector('.schematic-workspace .schematic-svg')?.toggleAttribute('data-layout-draggable',!!diagram.manualLayout&&!locked);
- syncSchematicBendHandles(app,diagram,!locked);
+ syncSchematicBendHandles(app,diagram,!locked,schematicFocusPart);
  root.innerHTML='<h2>原理图布局</h2><div class="field"><p>手动布局可拖动元件主体或输入独立坐标，网格吸附时按 10 单位移动；引脚仍用于接线。重叠位置不会保存。拖动时预览安全正交走线，释放后保存；无法避让的网络保留编号。可在电路视图撤销。</p>'+
   '<button type="button" data-action="schematic-layout-toggle" '+(locked?'disabled':'')+'>'+(diagram.manualLayout?'恢复自动布局':'启用手动布局')+'</button>'+
   (diagram.manualLayout&&c?'<fieldset '+(locked?'disabled':'')+'><label for="schematic-layout-x">X 坐标</label><input type="number" step="1" min="38" max="8000" id="schematic-layout-x" value="'+c.x+'"/>'+
    '<label for="schematic-layout-y">Y 坐标</label><input type="number" step="1" min="93" max="20000" id="schematic-layout-y" value="'+c.y+'"/>'+
    '<button type="button" data-action="schematic-layout-move">移动所选元件</button></fieldset>'+
-   '<fieldset '+(locked?'disabled':'')+'><legend>引脚线路折点</legend><p>为一个真实引脚指定独立正交拐角，已布线折点可直接拖动。坐标必须位于元件右侧且避开其他器件及线路；不会修改物理导线。</p>'+
+   '<fieldset '+(locked?'disabled':'')+'><legend>引脚线路折点</legend><p>选中元件后拖动虚线方形手柄创建折点，实线手柄可拖动或双击恢复自动布线，也可输入坐标。坐标必须位于元件右侧且避开其他器件及线路；不会修改物理导线。</p>'+
    '<label for="schematic-bend-pin">引脚</label><select id="schematic-bend-pin">'+c.terminals.map(t=>'<option value="'+escape(t.pinId)+'">'+escape(t.pinId+' · '+(t.netId??'NC')+(t.manualBend?' · '+t.manualBend.x+', '+t.manualBend.y:''))+'</option>').join('')+'</select>'+
    '<label for="schematic-bend-x">折点 X</label><input id="schematic-bend-x" type="number" step="1" placeholder="'+(c.x+c.width+8)+'"/>'+
    '<label for="schematic-bend-y">折点 Y</label><input id="schematic-bend-y" type="number" step="1" placeholder="'+(c.y+c.height+16)+'"/>'+
@@ -1151,7 +1151,7 @@ function prepareSchematicBendDrag(id:string,pin:string){
  if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return null;
  const diagram=createSchematic(project);
  if(!diagram.ok||!diagram.manualLayout)return null;
- const position=diagram.components.find(c=>c.id===id)?.terminals.find(t=>t.pinId===pin)?.manualBend;
+ const position=schematicBendDragOrigin(diagram,id,pin,schematicFocusPart);
  if(!position)return null;
  const source=project;
  const next=(point:Point)=>project===source&&workspaceView==='schematic'&&!isRunning&&!unoPreview?.ok?
@@ -2043,6 +2043,26 @@ app.addEventListener('dragover',e=>{if((e.target as Element).closest('.canvas'))
 app.addEventListener('drop',e=>{const svg=app.querySelector<SVGSVGElement>('#board');const kind=e.dataTransfer?.getData('text/circuit-kind') as Kind;if(!svg||!parts.includes(kind)||!(e.target as Element).closest('.canvas'))return;e.preventDefault();const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const m=svg.getScreenCTM();if(!m)return;const p=pt.matrixTransform(m.inverse());add(kind,(p.x-panX)/zoom-size[kind][0]/2,(p.y-panY)/zoom-size[kind][1]/2)});
 app.addEventListener('dblclick',e=>{
  const target=e.target as Element;
+ const bend=target.closest('.schematic-workspace .schematic-svg[data-layout-draggable] .sch-bend-handle[data-bend-kind="stored"]');
+ if(bend&&workspaceView==='schematic'&&!isRunning&&!unoPreview?.ok&&!pointerInput.busy){
+   e.preventDefault();
+   const id=bend.getAttribute('data-bend-part')??'',pin=bend.getAttribute('data-bend-pin')??'';
+   const diagram=createSchematic(project);
+   if(!diagram.ok||!diagram.manualLayout)return;
+   const next=editSchematicBend(project,diagram,id,pin,null);
+   if(!next||next===project)return;
+   const scroll=app.querySelector<HTMLElement>('.schematic-scroll');
+   const left=scroll?.scrollLeft??0,top=scroll?.scrollTop??0;
+   schematicFocusPart=id;
+   const before=copy();project=next;commitVisualEdit(before);
+   const current=app.querySelector<HTMLElement>('.schematic-scroll');
+   if(current){current.scrollLeft=left;current.scrollTop=top;}
+   const picker=app.querySelector<HTMLSelectElement>('#schematic-bend-pin');
+   if(picker)picker.value=pin;
+   const status=app.querySelector<HTMLElement>('#schematic-layout-status');
+   if(status)status.textContent='已恢复该引脚自动布线，可在电路视图撤销。';
+   return;
+ }
  if(target.closest('.circuit-note[data-note]')){
    app.querySelector<HTMLTextAreaElement>('#note-text')?.focus();
    return;

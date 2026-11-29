@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {demo,validProject} from '../.test-dist/model.js';
 import {createSchematic} from '../.test-dist/core/schematic.js';
 import {enableManualSchematic,resetManualSchematic,moveSchematicComponent} from '../.test-dist/core/schematic-layout.js';
-import {editSchematicBend} from '../.test-dist/core/schematic-bend-edit.js';
+import {editSchematicBend,schematicBendDragOrigin} from '../.test-dist/core/schematic-bend-edit.js';
 import {routeManualSchematic} from '../.test-dist/core/schematic-manual-routing.js';
 import {schematicSvg,manualSchematicPreview} from '../.test-dist/ui/schematic-panel.js';
 
@@ -52,4 +52,18 @@ test('moving a component can invalidate a stored corner; reset recovers without 
  const reset=editSchematicBend(moved,projection,'b1','positive',null);
  assert.ok(reset);assert.deepEqual(reset.wires,manual.wires);
  assert.equal(reset.parts[0].schematicBends,undefined);
+});
+
+test('selected routed terminal has an unstored escape seed; creation uses the canonical validator',()=>{
+ const {manual}=fixture(),d=createSchematic(manual);
+ const origin=schematicBendDragOrigin(d,'b1','positive','b1');
+ assert.deepEqual(origin,{x:451,y:155});
+ assert.equal(schematicBendDragOrigin(d,'b1','positive','r1'),null);
+ assert.equal(schematicBendDragOrigin(d,'b1','negative','b1'),null);
+ assert.equal(schematicBendDragOrigin(createSchematic(demo()),'b1','positive','b1'),null);
+ assert.equal(editSchematicBend(manual,d,'b1','positive',origin),null);
+ const next=editSchematicBend(manual,d,'b1','positive',{x:origin.x,y:origin.y+90});
+ assert.ok(next);assert.deepEqual(next.wires,manual.wires);
+ assert.deepEqual(schematicBendDragOrigin(createSchematic(next),'b1','positive',''),{x:451,y:245});
+ assert.equal(manual.parts[0].schematicBends,undefined);
 });
