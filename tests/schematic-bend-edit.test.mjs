@@ -124,3 +124,30 @@ test('indexed corner edits retain siblings, reject unsafe promotion and preserve
  assert.deepEqual(editSchematicBendAt(single,createSchematic(single),'b1','positive',0,null),manual);
  assert.deepEqual(next.parts[0].schematicBends,[{pinId:'positive',...first,via}]);
 });
+
+test('selected routed tail exposes an unstored append seed and appends atomically',()=>{
+ const {manual}=fixture(),d=createSchematic(manual);
+ const first={x:451,y:245};
+ const one=editSchematicBend(manual,d,'b1','positive',first);
+ assert.ok(one);
+ const layout=createSchematic(one);
+ const seed=schematicBendDragOrigin(layout,'b1','positive','b1',1);
+ assert.ok(seed);assert.equal(seed.y,245);assert.ok(seed.x>first.x);
+ assert.equal(schematicBendDragOrigin(layout,'b1','positive','r1',1),null);
+ assert.equal(schematicBendDragOrigin(layout,'b1','positive','b1',2),null);
+ const corner={x:seed.x,y:265};
+ const two=editSchematicBendAt(one,layout,'b1','positive',1,corner);
+ assert.ok(two);assert.ok(validProject(two));
+ assert.deepEqual(two.parts[0].schematicBends,[{pinId:'positive',...first,via:[corner]}]);
+ assert.deepEqual(two.wires,one.wires);
+ assert.deepEqual(one.parts[0].schematicBends,[{pinId:'positive',...first}]);
+ assert.equal(editSchematicBendAt(one,layout,'b1','positive',1,null),null);
+ assert.equal(editSchematicBendAt(one,layout,'b1','positive',1,{x:450,y:265}),null);
+ const path=routeManualSchematic(createSchematic(two)).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(path.points.some(p=>p.x===corner.x&&p.y===corner.y));
+ const full=editSchematicBend(one,layout,'b1','positive',first,[{x:600,y:260},{x:720,y:280},{x:800,y:290}]);
+ assert.ok(full);
+ const fullLayout=createSchematic(full);
+ assert.equal(schematicBendDragOrigin(fullLayout,'b1','positive','b1',4),null);
+ assert.equal(editSchematicBendAt(full,fullLayout,'b1','positive',4,{x:820,y:300}),null);
+});

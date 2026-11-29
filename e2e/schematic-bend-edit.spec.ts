@@ -64,7 +64,7 @@ test('stored schematic bend handle previews, cancels and commits safely at zoom'
  await page.locator('[data-action="schematic-bend-apply"]').click();
  const before=await saved();
  const svg=page.locator('.schematic-workspace .schematic-svg');
- const handle=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"]');
+ const handle=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"][data-schematic-bend-index="0"]');
  const committed=svg.locator('[data-manual-route-layer] [data-route-terminal="b1::positive"]');
  const preview=svg.locator('[data-bend-route-preview] [data-route-terminal="b1::positive"]');
  await expect(handle).toHaveCount(1);
@@ -136,7 +136,7 @@ test('drag selected automatic escape stub to create a corner, then double-click 
  await page.locator('#tab-schematic').click();
  await page.locator('[data-action="schematic-layout-toggle"]').click();
  const svg=page.locator('.schematic-workspace .schematic-svg');
- const handle=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"]');
+ const handle=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"][data-schematic-bend-index="0"]');
  await expect(handle).toHaveCount(0);
  await page.locator('#schematic-part-focus').selectOption('b1');
  await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
@@ -237,7 +237,7 @@ test('additional corner handles drag independently, cancel and delete one point'
  await page.locator('#schematic-bend-via').fill('600,260;720,280');
  await page.locator('[data-action="schematic-bend-via"]').click();
  const svg=page.locator('.schematic-workspace .schematic-svg');
- const handles=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"]');
+ const handles=svg.locator('.sch-bend-handle[data-bend-kind="stored"][data-bend-part="b1"][data-bend-pin="positive"]');
  await expect(handles).toHaveCount(3);
  const handle=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"][data-schematic-bend-index="1"]');
  await page.locator('.schematic-workspace [data-action="schematic-zoom-in"]').click();
@@ -272,4 +272,51 @@ test('additional corner handles drag independently, cancel and delete one point'
  await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(moved);
  await page.reload();await page.locator('#tab-schematic').click();await expect(handles).toHaveCount(3);
+});
+
+test('drag a routed tail seed to append a waypoint without editing the first',async({page})=>{
+ await page.setViewportSize({width:1800,height:1200});
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ await page.locator('#tab-schematic').click();
+ await page.locator('#schematic-part-focus').selectOption('b1');
+ await page.locator('[data-action="schematic-layout-toggle"]').click();
+ await page.locator('#schematic-bend-pin').selectOption('positive');
+ await page.locator('#schematic-bend-x').fill('451');await page.locator('#schematic-bend-y').fill('245');
+ await page.locator('[data-action="schematic-bend-apply"]').click();
+ const svg=page.locator('.schematic-workspace .schematic-svg');
+ const handle=svg.locator('.sch-bend-handle[data-bend-part="b1"][data-bend-pin="positive"][data-schematic-bend-index="1"]');
+ const preview=svg.locator('[data-bend-route-preview] [data-route-terminal="b1::positive"]');
+ await expect(handle).toHaveAttribute('data-bend-kind','seed');
+ await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
+ const before=await saved();
+ const x=Number(await handle.getAttribute('x'))+5,y=Number(await handle.getAttribute('y'))+5;
+ const coords=(x:number,y:number)=>svg.evaluate((el,p)=>{
+  const q=new DOMPoint(p.x,p.y).matrixTransform((el as unknown as SVGSVGElement).getScreenCTM()!);
+  return {x:q.x,y:q.y};
+ },{x,y});
+ const start=await coords(x,y),end=await coords(x,y+20);
+ const drag=async()=>{
+  expect(await page.evaluate(p=>document.elementFromPoint(p.x,p.y)?.getAttribute('data-schematic-bend-index'),start)).toBe('1');
+  await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:6});
+ };
+ await page.mouse.click(start.x,start.y);expect(await saved()).toEqual(before);
+ await drag();await expect(handle).toHaveAttribute('data-bend-preview','valid');
+ await expect(preview).toHaveCount(1);expect(await saved()).toEqual(before);
+ await page.keyboard.press('Escape');await page.mouse.up();expect(await saved()).toEqual(before);
+ await drag();const geometry=await preview.getAttribute('d');await page.mouse.up();
+ await expect(handle).toHaveAttribute('data-bend-kind','stored');
+ const after=await saved();
+ expect(after.parts[0].schematicBends).toEqual([{pinId:'positive',x:451,y:245,via:[{x,y:y+20}]}]);
+ expect(after.wires).toEqual(before.wires);
+ await expect(svg.locator('[data-manual-route-layer] [data-route-terminal="b1::positive"]')).toHaveAttribute('d',geometry!);
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();await page.locator('#tab-schematic').click();await expect(handle).toHaveAttribute('data-bend-kind','stored');
 });

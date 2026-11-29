@@ -15,7 +15,28 @@ export function schematicBendDragOrigin(diagram:SchematicDiagram,id:string,pinId
  if(!Number.isInteger(index)||index<0)return null;
  if(t.manualBend){
   const point=index===0?t.manualBend:t.manualBend.via?.[index-1];
-  return point?{x:point.x,y:point.y}:null;
+  if(point)return {x:point.x,y:point.y};
+  const count=1+(t.manualBend.via?.length??0);
+  if(index!==count||count>=1+MAX_SCHEMATIC_VIA||id!==selectedPart)return null;
+  // An append seed lies on the actual horizontal tail, after the last
+  // authored point and before the final net-label approach.
+  const routing=routeManualSchematic(diagram);
+  const path=routing.paths.find(p=>p.componentId===id&&p.pinId===pinId);
+  const last=t.manualBend.via?.at(-1)??t.manualBend;
+  if(!path)return null;
+  const i=path.points.findIndex(p=>p.x===last.x&&p.y===last.y);
+  if(i<0)return null;
+  const end=path.points[i+1];
+  if(!end||end.y!==last.y||end.x-last.x<36)return null;
+  const occupied=[...routing.crossings,...routing.junctions,
+   ...diagram.components.flatMap(c=>c.terminals.flatMap(t=>t.manualBend?[t.manualBend,...(t.manualBend.via??[])]:[]))];
+  for(const fraction of [0.5,1/3,2/3]){
+   const candidate={x:Math.round(last.x+(end.x-last.x)*fraction),y:last.y};
+   if(candidate.x-last.x<14||end.x-candidate.x<14||candidate.x>8500)continue;
+   if(occupied.some(p=>Math.abs(p.x-candidate.x)<14&&Math.abs(p.y-candidate.y)<14))continue;
+   return candidate;
+  }
+  return null;
  }
  if(index!==0||id!==selectedPart)return null;
  return {x:c.x+c.width+8,y:t.y};
@@ -84,8 +105,11 @@ export function editSchematicBendAt(project:Project,diagram:SchematicDiagram,id:
  const bend=project.parts.find(p=>p.id===id)?.schematicBends?.find(b=>b.pinId===pinId);
  if(!bend)return index===0&&point?editSchematicBend(project,diagram,id,pinId,point):null;
  const points:Point[]=[{x:bend.x,y:bend.y},...(bend.via??[])];
- if(index>=points.length)return null;
- if(point)points[index]={x:point.x,y:point.y};
+ if(index>points.length)return null;
+ if(index===points.length){
+  if(!point||points.length>=1+MAX_SCHEMATIC_VIA)return null;
+  points.push({x:point.x,y:point.y});
+ }else if(point)points[index]={x:point.x,y:point.y};
  else points.splice(index,1);
  return editSchematicBend(project,diagram,id,pinId,points[0]??null,points.slice(1));
 }

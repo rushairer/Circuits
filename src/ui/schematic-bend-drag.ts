@@ -29,19 +29,22 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
   if(!routed.has(component.id+'::'+terminal.pinId))continue;
   const authored=Boolean(terminal.manualBend);
   const count=1+(terminal.manualBend?.via?.length??0);
-  for(let index=0;index<count;index++){
+  const limit=count+(authored&&component.id===selectedPart?1:0);
+  for(let index=0;index<limit;index++){
+   const isStored=authored&&index<count;
    const bend=schematicBendDragOrigin(diagram,component.id,terminal.pinId,selectedPart,index);
    if(!bend)continue;
-   if(!authored&&stored.some(p=>Math.abs(p.x-bend.x)<14&&Math.abs(p.y-bend.y)<14))continue;
+   if(!isStored&&stored.some(p=>Math.abs(p.x-bend.x)<14&&Math.abs(p.y-bend.y)<14))continue;
+   if(!isStored)stored.push(bend);
    const node=document.createElementNS(ns,'rect');
-   node.setAttribute('class','sch-bend-handle'+(authored?'':' sch-bend-seed'));
-   node.setAttribute('data-bend-kind',authored?'stored':'seed');
+   node.setAttribute('class','sch-bend-handle'+(isStored?'':' sch-bend-seed'));
+   node.setAttribute('data-bend-kind',isStored?'stored':'seed');
    node.setAttribute('data-bend-part',component.id);node.setAttribute('data-bend-pin',terminal.pinId);
    node.setAttribute('data-schematic-bend-index',String(index));
    node.setAttribute('x',String(bend.x-5));node.setAttribute('y',String(bend.y-5));
    node.setAttribute('width','10');node.setAttribute('height','10');node.setAttribute('rx','2');
    const title=document.createElementNS(ns,'title');
-   title.textContent=(authored?'拖动折点 '+(index+1)+'；双击删除此折点 ':'拖动创建折点 ')+component.reference+' / '+terminal.pinId;
+   title.textContent=(isStored?'拖动折点 '+(index+1)+'；双击删除此折点 ':'拖动创建折点 '+(index+1)+' ')+component.reference+' / '+terminal.pinId;
    node.append(title);layer.append(node);
   }
  }
