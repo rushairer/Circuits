@@ -437,3 +437,6 @@ header input[readonly]{color:#788d95}
 .schematic-workspace .sch-segment-handle[data-segment-axis="vertical"]{cursor:ew-resize}
 .schematic-workspace .sch-segment-handle[data-bend-preview="valid"]{fill:#148e84;stroke:white}
 .schematic-workspace .sch-segment-handle[data-bend-preview="invalid"]{fill:#bd4c43;stroke:white}
+
+/* A live-only ring keeps the actual junction dot visible beneath its hit target. */
+.schematic-workspace .sch-junction-handle:not([data-bend-preview]){fill:transparent;stroke:#148e84;stroke-width:1.5}

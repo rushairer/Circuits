@@ -110,3 +110,31 @@ export function moveSharedSchematicApproach(project:Project,diagram:SchematicDia
  }
  return next;
 }
+
+/** A real T junction may move with its shared vertical lane only when all
+ * incident strokes belong to that lane's members. Other junctions retain
+ * their ordinary visual meaning and are never turned into electrical pins. */
+export function sharedSchematicJunctionGrips(lane:Lane,paths:readonly ManualPath[],junctions:readonly (Point&{netId:string})[],blocked:readonly Point[]):Point[]{
+ const net=lane.members[0]?.netId;
+ if(!net||lane.members.length<2)return [];
+ const near=(a:Point,b:Point)=>Math.abs(a.x-b.x)<14&&Math.abs(a.y-b.y)<14;
+ const result:Point[]=[];
+ for(const j of junctions){
+  if(j.netId!==net||j.x!==lane.x||blocked.some(p=>near(p,j))||
+     junctions.some(p=>p!==j&&near(p,j))||result.some(p=>near(p,j)))continue;
+  let up=false,down=false,left=false,unsafe=false;
+  for(const path of paths)for(let i=0;i<path.points.length-1;i++){
+   const a=path.points[i],b=path.points[i+1];
+   if(j.x<Math.min(a.x,b.x)-14||j.x>Math.max(a.x,b.x)+14||
+      j.y<Math.min(a.y,b.y)-14||j.y>Math.max(a.y,b.y)+14)continue;
+   if(lane.members.includes(path)&&i===path.points.length-3&&a.x===j.x&&b.x===j.x&&
+      j.y>=Math.min(a.y,b.y)&&j.y<=Math.max(a.y,b.y)){
+    up ||= Math.min(a.y,b.y)<j.y;down ||= Math.max(a.y,b.y)>j.y;
+   }else if(lane.members.includes(path)&&i===path.points.length-4&&
+      a.y===j.y&&b.y===j.y&&a.x<j.x&&b.x===j.x){left=true;}
+   else unsafe=true;
+  }
+  if(!unsafe&&up&&down&&left)result.push({x:j.x,y:j.y});
+ }
+ return result;
+}

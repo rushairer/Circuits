@@ -1110,7 +1110,7 @@ function syncSharedSchematicApproach(focus:string){
  const lanes=sharedSchematicApproachLanes(routeManualSchematic(diagram).paths,focus);
  const locked=isRunning||Boolean(unoPreview?.ok);
  root.innerHTML='<h2>共享网络走线</h2><div class="field"><p>'+escape(focus)+' · '+lanes.length+' 条可联动的末端垂直通道</p>'+
-  (lanes.length?'<p>拖动原理图中的共享通道长条手柄，或输入新 X 坐标，同时调整使用同一通道的引脚。仅在所有路径均可安全布线时保存，不改变实际连接或原有折点。</p>'+
+  (lanes.length?'<p>拖动原理图中的共享通道长条手柄或带圆环的 T 形连接节点（仅左右移动），也可输入新 X 坐标，同时调整使用同一通道的引脚。仅在所有路径均可安全布线时保存，不改变实际连接或原有折点。</p>'+
    '<fieldset '+(locked?'disabled':'')+'><label for="schematic-shared-lane">当前通道</label><select id="schematic-shared-lane">'+
    lanes.map(l=>'<option value="'+l.x+'">X '+l.x+' · '+l.members.length+' 个引脚</option>').join('')+
    '</select><label for="schematic-shared-x">新 X 坐标</label><input id="schematic-shared-x" type="number" step="1" min="0" max="8500"/>'+

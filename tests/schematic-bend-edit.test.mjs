@@ -466,3 +466,37 @@ test('shared approach grip lies on real overlap, not its unshared extension or a
  const short=[path('a',145),b];
  assert.equal(g(sharedSchematicApproachLanes(short,'N1')[0],short,[]),null);
 });
+
+
+test('shared junction grips accept only real T junctions on the member lane',async()=>{
+ const {sharedSchematicJunctionGrips:g}=await import('../.test-dist/core/schematic-shared-approach.js');
+ const path=(id,y,netId='N1')=>({netId,componentId:id,pinId:'p',points:[{x:100,y},{x:120,y},{x:900,y},{x:900,y:118},{x:950,y:118}]});
+ const p=path('a',250),q=path('b',320),lane={x:900,members:[p,q]},j={x:900,y:250,netId:'N1'};
+ const run=(paths=[p,q],js=[j],blocked=[])=>g(lane,paths,js,blocked);
+ assert.deepEqual(run(),[{x:900,y:250}]);
+ assert.deepEqual(run([p,q],[]),[]);
+ assert.deepEqual(run([p,q],[{...j,netId:'N2'}]),[]);
+ assert.deepEqual(run([p,q],[{...j,y:320}]),[]);
+ assert.deepEqual(run([p,q],[{...j,y:118}]),[]);
+ assert.deepEqual(run([p,q],[j],[{x:901,y:252}]),[]);
+ assert.deepEqual(run([p,q],[j,{...j,y:260}]),[]);
+ assert.deepEqual(run([p,q,{...path('c',250,'N2'),points:[{x:910,y:245},{x:910,y:265}]}]),[]);
+ assert.deepEqual(run([p,q,{...path('c',250),points:[{x:900,y:250},{x:950,y:250}]}]),[]);
+ assert.deepEqual(run([p,q],[j],[{x:900,y:200}]),[{x:900,y:250}]);
+});
+
+test('real routed shared junction follows the atomic lane edit',async()=>{
+ const {sharedSchematicApproachLanes,sharedSchematicJunctionGrips,moveSharedSchematicApproach}=await import('../.test-dist/core/schematic-shared-approach.js');
+ const {manual}=fixture();
+ manual.parts[0].schematicPosition={x:38,y:300};
+ manual.parts[1].schematicPosition={x:38,y:500};
+ manual.parts.push({...manual.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}});
+ const d=createSchematic(manual),routing=routeManualSchematic(d);
+ const net=d.components.find(c=>c.id==='b1').terminals.find(t=>t.pinId==='positive').netId;
+ const lane=sharedSchematicApproachLanes(routing.paths,net)[0];
+ assert.ok(lane);
+ assert.deepEqual(sharedSchematicJunctionGrips(lane,routing.paths,routing.junctions,routing.crossings),[{x:912,y:362}]);
+ const moved=moveSharedSchematicApproach(manual,d,net,912,892);
+ assert.ok(moved);assert.ok(validProject(moved));assert.deepEqual(moved.wires,manual.wires);
+ assert.ok(routeManualSchematic(createSchematic(moved)).junctions.some(j=>j.netId===net&&j.x===892&&j.y===362));
+});
