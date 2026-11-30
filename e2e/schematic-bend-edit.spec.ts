@@ -729,3 +729,60 @@ test('shared net approach inspector moves two terminal routes as one undoable ed
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
  await page.reload();expect(await saved()).toEqual(after);
 });
+
+test('shared approach grip previews all member routes, cancels and commits one visual edit',async({page})=>{
+ await page.setViewportSize({width:1800,height:1200});
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:500,y:93};
+  localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await saved();
+ await page.locator('#tab-schematic').click();
+ const svg=page.locator('.schematic-workspace .schematic-svg');
+ const grip=svg.locator('[data-segment-kind="shared-approach"]');
+ await expect(grip).toHaveCount(0);
+ const focus=page.locator('#schematic-net-focus');
+ const net=await focus.locator('option:not([value=""])').first().getAttribute('value');
+ expect(net).toBeTruthy();await focus.selectOption(net!);
+ await expect(grip).toHaveCount(1);
+ await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
+ const x=Number(await grip.getAttribute('data-shared-x')),y=Number(await grip.getAttribute('y'))+9;
+ const coords=(x:number,y:number)=>svg.evaluate((el,p)=>{
+  const q=new DOMPoint(p.x,p.y).matrixTransform((el as unknown as SVGSVGElement).getScreenCTM()!);
+  return {x:q.x,y:q.y};
+ },{x,y});
+ const start=await coords(x,y),end=await coords(x-20,y+20);
+ const drag=async()=>{
+  expect(await page.evaluate(p=>document.elementFromPoint(p.x,p.y)?.getAttribute('data-segment-kind'),start)).toBe('shared-approach');
+  await page.mouse.move(start.x,start.y);await page.mouse.down();
+  await page.mouse.move(end.x,end.y,{steps:6});
+ };
+ const preview=svg.locator('[data-bend-route-preview] [data-route-terminal]');
+ const committed=svg.locator('[data-manual-route-layer] [data-route-terminal]');
+ const original=await committed.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')));
+ await drag();await expect(grip).toHaveAttribute('data-bend-preview','valid');
+ await expect(grip).toHaveAttribute('transform','translate(-20 0)');
+ await expect(preview).toHaveCount(2);
+ const geometries=await preview.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')));
+ expect(geometries.every((d,i)=>d!==original[i])).toBe(true);
+ expect(await saved()).toEqual(before);
+ await page.keyboard.press('Escape');await page.mouse.up();
+ await expect(preview).toHaveCount(0);expect(await saved()).toEqual(before);
+ expect(await committed.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')))).toEqual(original);
+ await drag();await page.mouse.up();
+ const after=await saved();
+ expect(after.wires).toEqual(before.wires);
+ expect(after.parts.map((p:any)=>p.schematicBends?.[0]?.approachX)).toEqual([x-20,x-20]);
+ expect(await committed.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')))).toEqual(geometries);
+ await expect(page.locator('#schematic-shared-status')).toContainText('已平移共享通道');
+ await page.locator('[data-action="run"]').click();await expect(grip).toHaveCount(0);
+ await page.locator('[data-action="run"]').click();
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();expect(await saved()).toEqual(after);
+});

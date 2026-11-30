@@ -57,7 +57,7 @@ import { reconcileInsertions, snapPartToBreadboard, suggestPalettePosition } fro
 const app=document.querySelector<HTMLDivElement>('#app')!;
 const schematicTerminalDrag=createSchematicTerminalDrag(app,commitSchematicConnection);
 const schematicComponentDrag=createSchematicComponentDrag(app,prepareSchematicComponentDrag);
-const schematicBendDrag=createSchematicBendDrag(app,prepareSchematicBendDrag);
+const schematicBendDrag=createSchematicBendDrag(app,prepareSchematicBendDrag,prepareSharedSchematicDrag);
 
 // Explicit opt-in for reproducible browser diagnostics; no project data,
 // telemetry uploads, persistent state or extra layout reads. Bound the
@@ -1055,6 +1055,9 @@ function applySchematicFocus(){
  if(locate)locate.disabled=!focus;
  if(focus)svg.setAttribute('data-schematic-focus-net',focus);
  else svg.removeAttribute('data-schematic-focus-net');
+ const handles=svg.querySelector('[data-schematic-bend-handles]');
+ if(workspaceView==='schematic'&&handles&&handles.getAttribute('data-shared-focus')!==focus)
+  syncSchematicBendHandles(app,createSchematic(project),!isRunning&&!unoPreview?.ok,schematicFocusPart,focus);
  for(const el of Array.from(svg.querySelectorAll<SVGElement>('[data-schematic-net]'))){
    const net=el.getAttribute('data-schematic-net');
    el.classList.toggle('sch-dimmed',Boolean(focus)&&net!==focus);
@@ -1105,7 +1108,7 @@ function syncSharedSchematicApproach(focus:string){
  const lanes=sharedSchematicApproachLanes(routeManualSchematic(diagram).paths,focus);
  const locked=isRunning||Boolean(unoPreview?.ok);
  root.innerHTML='<h2>共享网络走线</h2><div class="field"><p>'+escape(focus)+' · '+lanes.length+' 条可联动的末端垂直通道</p>'+
-  (lanes.length?'<p>同时调整使用同一通道的引脚，不改变实际连接或原有折点。仅在所有路径均可安全布线时保存。</p>'+
+  (lanes.length?'<p>拖动原理图中的共享通道长条手柄，或输入新 X 坐标，同时调整使用同一通道的引脚。仅在所有路径均可安全布线时保存，不改变实际连接或原有折点。</p>'+
    '<fieldset '+(locked?'disabled':'')+'><label for="schematic-shared-lane">当前通道</label><select id="schematic-shared-lane">'+
    lanes.map(l=>'<option value="'+l.x+'">X '+l.x+' · '+l.members.length+' 个引脚</option>').join('')+
    '</select><label for="schematic-shared-x">新 X 坐标</label><input id="schematic-shared-x" type="number" step="1" min="0" max="8500"/>'+
@@ -1123,6 +1126,10 @@ function applySharedSchematicApproach(){
  const next=x.value.trim()?moveSharedSchematicApproach(project,diagram,focus,Number(lane.value),Number(x.value)):null;
  if(!next){status.textContent='无法安全联动，未修改工程。';return;}
  if(next===project){status.textContent='没有需要保存的修改。';return;}
+ commitSharedSchematicApproach(next);
+}
+function commitSharedSchematicApproach(next:Project){
+ if(next===project)return;
  const scroll=app.querySelector<HTMLElement>('.schematic-scroll');
  const left=scroll?.scrollLeft??0,top=scroll?.scrollTop??0;
  const before=copy();project=next;commitVisualEdit(before);
@@ -1130,6 +1137,32 @@ function applySharedSchematicApproach(){
  if(current){current.scrollLeft=left;current.scrollTop=top;}
  const message=app.querySelector<HTMLElement>('#schematic-shared-status');
  if(message)message.textContent='已平移共享通道，可在电路视图撤销。';
+}
+/** Use the same atomic validator and visual history as the numeric editor. */
+function prepareSharedSchematicDrag(net:string,x:number){
+ if(workspaceView!=='schematic'||isRunning||unoPreview?.ok||
+    app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value!==net)return null;
+ const diagram=createSchematic(project);
+ if(!diagram.ok||!diagram.manualLayout||
+    !sharedSchematicApproachLanes(routeManualSchematic(diagram).paths,net).some(l=>l.x===x))return null;
+ const source=project;
+ const next=(point:Point)=>project===source&&workspaceView==='schematic'&&!isRunning&&!unoPreview?.ok&&
+  app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value===net?
+  moveSharedSchematicApproach(project,diagram,net,x,point.x):null;
+ return {position:{x,y:0},grid:gridEnabled?10:1,
+  preview:(point:Point)=>{
+   const updated=next(point);
+   return updated?manualSchematicPreview(manualSchematic(updated,diagram)).routes:null;
+  },
+  commit:(point:Point)=>{
+   const updated=next(point);
+   if(updated)commitSharedSchematicApproach(updated);
+  },
+  reject:()=>{
+   const status=app.querySelector<HTMLElement>('#schematic-shared-status');
+   if(status)status.textContent='无法安全联动，未修改工程。';
+  }
+ };
 }
 function syncSchematicLayout(){
  const root=app.querySelector<HTMLElement>('#schematic-layout');
@@ -1139,7 +1172,7 @@ function syncSchematicLayout(){
  const c=diagram.components.find(c=>c.id===schematicFocusPart);
  const locked=isRunning||Boolean(unoPreview?.ok);
  app.querySelector('.schematic-workspace .schematic-svg')?.toggleAttribute('data-layout-draggable',!!diagram.manualLayout&&!locked);
- syncSchematicBendHandles(app,diagram,!locked,schematicFocusPart);
+ syncSchematicBendHandles(app,diagram,!locked,schematicFocusPart,app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value??'');
  root.innerHTML='<h2>原理图布局</h2><div class="field"><p>手动布局可拖动元件主体或输入独立坐标，网格吸附时按 10 单位移动；引脚仍用于接线。重叠位置不会保存。拖动时预览安全正交走线，释放后保存；无法避让的网络保留编号。可在电路视图撤销。</p>'+
   '<button type="button" data-action="schematic-layout-toggle" '+(locked?'disabled':'')+'>'+(diagram.manualLayout?'恢复自动布局':'启用手动布局')+'</button>'+
   (diagram.manualLayout&&c?'<fieldset '+(locked?'disabled':'')+'><label for="schematic-layout-x">X 坐标</label><input type="number" step="1" min="38" max="8000" id="schematic-layout-x" value="'+c.x+'"/>'+

@@ -35,6 +35,35 @@ export function sharedSchematicApproachLanes(paths:readonly ManualPath[],netId:s
  return result.sort((a,b)=>a.x-b.x);
 }
 
+/** Choose a grip on a genuinely overlapping portion of the shared lane.
+ * Non-final strokes, other nets, junctions and individual controls retain
+ * their own hit targets. Short or crowded shared spans remain numeric-only. */
+export function sharedSchematicApproachGrip(lane:Lane,paths:readonly ManualPath[],blocked:readonly Point[]):Point|null{
+ const intervals=lane.members.map(p=>{
+  const [a,b]=p.points.slice(-3,-1);
+  return {lo:Math.min(a.y,b.y),hi:Math.max(a.y,b.y)};
+ });
+ const spans:{lo:number;hi:number}[]=[];
+ for(let i=0;i<intervals.length;i++)for(let j=i+1;j<intervals.length;j++){
+  const lo=Math.max(intervals[i].lo,intervals[j].lo),hi=Math.min(intervals[i].hi,intervals[j].hi);
+  if(hi-lo>=36)spans.push({lo,hi});
+ }
+ spans.sort((a,b)=>(b.hi-b.lo)-(a.hi-a.lo)||a.lo-b.lo);
+ for(const {lo,hi} of spans)for(const f of [0.5,1/3,2/3]){
+  if((hi-lo)*Math.min(f,1-f)<18)continue;
+  const center={x:lane.x,y:lo+(hi-lo)*f};
+  if(blocked.some(p=>Math.abs(p.x-center.x)<14&&Math.abs(p.y-center.y)<14))continue;
+  if(paths.some(p=>p.points.slice(1).some((b,i)=>{
+   if(lane.members.includes(p)&&i===p.points.length-3)return false;
+   const a=p.points[i];
+   return center.x>=Math.min(a.x,b.x)-14&&center.x<=Math.max(a.x,b.x)+14&&
+    center.y>=Math.min(a.y,b.y)-14&&center.y<=Math.max(a.y,b.y)+14;
+  })))continue;
+  return center;
+ }
+ return null;
+}
+
 /** Move every participating terminal together, validate the complete projection
  * once, and retain all prior corners, real endpoints and electrical wires. */
 export function moveSharedSchematicApproach(project:Project,diagram:SchematicDiagram,netId:string,oldX:number,newX:number):Project|null{

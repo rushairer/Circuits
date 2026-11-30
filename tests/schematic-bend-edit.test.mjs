@@ -442,3 +442,17 @@ test('shared approach moves actual overlapping terminal routes atomically and pr
  assert.equal(moveSharedSchematicApproach(manual,d,net,group.x,100000),null);
  assert.equal(moveSharedSchematicApproach(manual,d,'bad',group.x,group.x-20),null);
 });
+
+test('shared approach grip lies on real overlap, not its unshared extension or a crowded junction',async()=>{
+ const {sharedSchematicApproachLanes,sharedSchematicApproachGrip:g}=await import('../.test-dist/core/schematic-shared-approach.js');
+ const path=(id,y)=>({netId:'N1',componentId:id,pinId:'p',points:[{x:100,y},{x:120,y},{x:900,y},{x:900,y:118},{x:950,y:118}]});
+ const a=path('a',250),b=path('b',320),paths=[a,b],lane=sharedSchematicApproachLanes(paths,'N1')[0];
+ assert.deepEqual(g(lane,paths,[]),{x:900,y:184});
+ assert.deepEqual(g(lane,paths,[{x:900,y:184}]),{x:900,y:162});
+ assert.deepEqual(g(lane,paths,[{x:900,y:184},{x:900,y:162}]),{x:900,y:206});
+ assert.equal(g(lane,paths,[{x:900,y:184},{x:900,y:162},{x:900,y:206}]),null);
+ const crossing={netId:'N2',componentId:'c',pinId:'p',points:[{x:850,y:184},{x:960,y:184}]};
+ assert.deepEqual(g(lane,[...paths,crossing],[]),{x:900,y:162});
+ const short=[path('a',145),b];
+ assert.equal(g(sharedSchematicApproachLanes(short,'N1')[0],short,[]),null);
+});

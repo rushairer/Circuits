@@ -1,5 +1,6 @@
 import type { SchematicDiagram } from '../core/schematic.js';
 import { schematicBendDragOrigin } from '../core/schematic-bend-edit.js';
+import { sharedSchematicApproachLanes,sharedSchematicApproachGrip } from '../core/schematic-shared-approach.js';
 import { routeManualSchematic } from '../core/schematic-manual-routing.js';
 import { schematicAutomaticGrip,schematicAutomaticEntryGrip,schematicAutomaticApproachGrip } from '../core/schematic-automatic-grip.js';
 import { schematicSegmentGrips,constrainSchematicSegmentPoint,type SegmentAxis } from '../core/schematic-segment-grips.js';
@@ -17,7 +18,7 @@ export const isSchematicBendDragTarget=(target:Element)=>Boolean(handleAt(target
 /** Live-only handles for stored corners, plus creation seeds on the selected
  * component's routed escape stubs. Stale/unrouted corners remain repairable
  * through the numeric inspector. */
-export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagram,enabled:boolean,selectedPart=''){
+export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagram,enabled:boolean,selectedPart='',selectedNet=''){
  const svg=root.querySelector<SVGSVGElement>('.schematic-workspace .schematic-svg');
  if(!svg)return;
  svg.querySelector('[data-schematic-bend-handles]')?.remove();
@@ -26,6 +27,7 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
   .map(node=>node.getAttribute('data-route-terminal')));
  const layer=document.createElementNS(ns,'g');
  layer.setAttribute('data-schematic-bend-handles','');
+ layer.setAttribute('data-shared-focus',selectedNet);
  // Existing authored handles take precedence over creation seeds in crowded gaps.
  const stored=diagram.components.flatMap(c=>c.terminals.filter(t=>t.manualBend&&routed.has(c.id+'::'+t.pinId)).flatMap(t=>[t.manualBend!,...(t.manualBend!.via??[])]));
  for(const component of diagram.components)for(const terminal of component.terminals){
@@ -54,10 +56,10 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
  // Authored entry, internal and horizontal tail legs have a reversible one-axis representation. Use
  // actual routed geometry; do not offer controls on shared or unsafe strokes.
  const selected=diagram.components.find(c=>c.id===selectedPart);
- if(selected){
+ if(selected||selectedNet){
   const routing=routeManualSchematic(diagram);
   const blocked=[...stored,...routing.crossings,...routing.junctions];
-  for(const terminal of selected.terminals){
+  if(selected)for(const terminal of selected.terminals){
    const bend=terminal.manualBend;
    const path=routing.paths.find(p=>p.componentId===selected.id&&p.pinId===terminal.pinId);
    if(!path)continue;
@@ -85,12 +87,27 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
     node.append(title);layer.prepend(node);blocked.push(grip.center);
    }
   }
+  for(const lane of sharedSchematicApproachLanes(routing.paths,selectedNet)){
+   const center=sharedSchematicApproachGrip(lane,routing.paths,blocked);
+   if(!center)continue;
+   const node=document.createElementNS(ns,'rect');
+   node.setAttribute('class','sch-segment-handle');
+   node.setAttribute('data-segment-axis','vertical');
+   node.setAttribute('data-segment-kind','shared-approach');
+   node.setAttribute('data-shared-net',selectedNet);
+   node.setAttribute('data-shared-x',String(lane.x));
+   node.setAttribute('x',String(center.x-4));node.setAttribute('y',String(center.y-9));
+   node.setAttribute('width','8');node.setAttribute('height','18');node.setAttribute('rx','2');
+   const title=document.createElementNS(ns,'title');
+   title.textContent='左右平移共享通道 · '+lane.members.length+' 个引脚';
+   node.append(title);layer.prepend(node);blocked.push(center);
+  }
  }
  svg.append(layer);
 }
 
 type Gesture={id:number;svg:SVGSVGElement;handle:SVGRectElement;start:Point;plan:Plan;axis:SegmentAxis|null;layer:SVGGElement|null;key:string|null;markup:string|null};
-export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number,approach?:boolean,automatic?:boolean,entry?:boolean)=>Plan|null){
+export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number,approach?:boolean,automatic?:boolean,entry?:boolean)=>Plan|null,prepareShared?:(net:string,x:number)=>Plan|null){
  let gesture:Gesture|null=null;
  const local=(svg:SVGSVGElement,e:Pointer):Point|null=>{
   const matrix=svg.getScreenCTM();if(!matrix)return null;
@@ -120,7 +137,8 @@ export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:
    const axis=rawAxis==='horizontal'||rawAxis==='vertical'?rawAxis:null;
    if(handle.classList.contains('sch-segment-handle')&&!axis)return false;
    const index=Number(handle.getAttribute(axis?'data-segment-bend-index':'data-schematic-bend-index')??'-1');
-   const start=local(svg,e),plan=prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach',['automatic','automatic-entry'].includes(handle.getAttribute('data-segment-kind')??''),handle.getAttribute('data-segment-kind')==='automatic-entry');
+   const shared=handle.getAttribute('data-segment-kind')==='shared-approach';
+   const start=local(svg,e),plan=shared?prepareShared?.(handle.getAttribute('data-shared-net')??'',Number(handle.getAttribute('data-shared-x')??NaN)):prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach',['automatic','automatic-entry'].includes(handle.getAttribute('data-segment-kind')??''),handle.getAttribute('data-segment-kind')==='automatic-entry');
    if(!start||!plan)return false;
    cancel();gesture={id:e.pointerId,svg,handle,start,plan,axis,layer:null,key:null,markup:null};return true;
   },
