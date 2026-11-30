@@ -62,3 +62,33 @@ export function schematicAutomaticEntryGrip(path:readonly Point[],escapeX:number
  }
  return null;
 }
+
+/** Only the actual exclusive final dogleg can become a fixed approach lane. */
+export function schematicAutomaticApproachGrip(path:readonly Point[],escapeX:number,blocked:readonly Point[],otherPaths:readonly (readonly Point[])[]):{origin:Point;center:Point}|null {
+ if(path.length!==5&&path.length!==6)return null;
+ const [pin,escape]=path;
+ if(pin.y!==escape.y||pin.x>=escape.x||escape.x!==escapeX)return null;
+ const [origin,lane,approach,label]=path.slice(-4);
+ if(origin.x!==escape.x||(path.length===6?origin.y===escape.y:origin.y!==escape.y)||
+    origin.y!==lane.y||origin.x>=lane.x||lane.x!==approach.x||
+    Math.abs(lane.y-approach.y)<36||approach.y!==label.y||approach.x>=label.x)return null;
+ const top=Math.min(lane.y,approach.y),bottom=Math.max(lane.y,approach.y),x=lane.x;
+ if(otherPaths.some(points=>points.some((b,i)=>{
+  if(!i)return false;
+  const a=points[i-1];
+  if(a.x===x&&b.x===x)return Math.max(top,Math.min(a.y,b.y))<Math.min(bottom,Math.max(a.y,b.y));
+  return a.y===b.y&&a.y>top&&a.y<bottom&&x>=Math.min(a.x,b.x)&&x<=Math.max(a.x,b.x);
+ })))return null;
+ for(const fraction of [0.5,1/3,2/3]){
+  const center={x,y:top+(bottom-top)*fraction};
+  if(Math.min(center.y-top,bottom-center.y)<18)continue;
+  if(blocked.some(p=>Math.abs(p.x-center.x)<14&&Math.abs(p.y-center.y)<14))continue;
+  if(otherPaths.some(points=>points.some((b,i)=>{
+   if(!i)return false;
+   const a=points[i-1];
+   return center.x>=Math.min(a.x,b.x)-14&&center.x<=Math.max(a.x,b.x)+14&&center.y>=Math.min(a.y,b.y)-14&&center.y<=Math.max(a.y,b.y)+14;
+  })))continue;
+  return {origin:{...origin},center};
+ }
+ return null;
+}

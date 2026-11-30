@@ -3,7 +3,7 @@ import type { SchematicDiagram } from './schematic.js';
 import { manualSchematic } from './schematic-layout.js';
 import { routeManualSchematic } from './schematic-manual-routing.js';
 import { schematicSegmentGrips } from './schematic-segment-grips.js';
-import { schematicAutomaticGrip,schematicAutomaticEntryGrip } from './schematic-automatic-grip.js';
+import { schematicAutomaticGrip,schematicAutomaticEntryGrip,schematicAutomaticApproachGrip } from './schematic-automatic-grip.js';
 
 type Point={x:number;y:number};
 
@@ -18,6 +18,8 @@ export function schematicBendDragOrigin(diagram:SchematicDiagram,id:string,pinId
  if(t.manualBend){
   const point=index===0?t.manualBend:t.manualBend.via?.[index-1];
   if(point)return {x:point.x,y:point.y};
+  // A straight-row anchor exists only to constrain the approach; author a real corner before appending.
+  if(t.manualBend.y===t.y)return null;
   const count=1+(t.manualBend.via?.length??0);
   if(index!==count||count>=1+MAX_SCHEMATIC_VIA||id!==selectedPart)return null;
   // An append seed lies on the actual horizontal tail, after the last
@@ -47,7 +49,7 @@ export function schematicBendDragOrigin(diagram:SchematicDiagram,id:string,pinId
 /** Independent ordered detour corners per actual device terminal.
  * Reject an edit that cannot be rendered, or hides a previously routed net.
  * Reset remains possible for stale or imported corners. */
-export function editSchematicBend(project:Project,diagram:SchematicDiagram,id:string,pinId:string,point:Point|null,additional?:readonly Point[]):Project|null {
+export function editSchematicBend(project:Project,diagram:SchematicDiagram,id:string,pinId:string,point:Point|null,additional?:readonly Point[],approachX?:number):Project|null {
  if(!diagram.manualLayout)return null;
  const component=diagram.components.find(c=>c.id===id);
  const terminal=component?.terminals.find(t=>t.pinId===pinId);
@@ -55,21 +57,25 @@ export function editSchematicBend(project:Project,diagram:SchematicDiagram,id:st
  if(!component||!terminal||!part)return null;
  const existing=part.schematicBends??[],old=existing.find(b=>b.pinId===pinId);
  const via=additional??old?.via??[];
+ const fixed=approachX??old?.approachX;
  if(point){
   if(!terminal.netId||!Number.isInteger(point.x)||!Number.isInteger(point.y)||
      point.x<component.x+component.width+8||point.x>8500||point.y<89||point.y>20500||
-     point.y>diagram.height-8||point.y===terminal.y)return null;
+     point.y>diagram.height-8)return null;
+  // A lane-only edit stores the exact escape anchor on the pin row, not a fabricated detour.
+  if(point.y===terminal.y&&(fixed===undefined||point.x!==component.x+component.width+8||via.length))return null;
   if(via.length>MAX_SCHEMATIC_VIA)return null;
   let x=point.x;
   for(const p of via){
    if(!p||!Number.isInteger(p.x)||!Number.isInteger(p.y)||p.x<=x||p.x>8500||p.y<89||p.y>diagram.height-8||p.y>20500)return null;
    x=p.x;
   }
-  if(old?.approachX!==undefined&&old.approachX<=x)return null;
-  if(old?.x===point.x&&old.y===point.y&&JSON.stringify(old.via??[])===JSON.stringify(via))return project;
+  const net=diagram.nets.find(n=>n.id===terminal.netId);
+  if(fixed!==undefined&&(!Number.isInteger(fixed)||fixed<=x||fixed>8500||!net||fixed>net.x-8))return null;
+  if(old?.x===point.x&&old.y===point.y&&old.approachX===fixed&&JSON.stringify(old.via??[])===JSON.stringify(via))return project;
  }else if(!old)return project;
  const bends=existing.filter(b=>b.pinId!==pinId);
- if(point)bends.push({pinId,x:point.x,y:point.y,...(via.length?{via:via.map(p=>({x:p.x,y:p.y}))}:{}),...(old?.approachX!==undefined?{approachX:old.approachX}:{})});
+ if(point)bends.push({pinId,x:point.x,y:point.y,...(via.length?{via:via.map(p=>({x:p.x,y:p.y}))}:{}),...(fixed!==undefined?{approachX:fixed}:{})});
  const {schematicBends,...rest}=part;
  const next={...project,parts:project.parts.map(p=>p===part?(bends.length?{...rest,schematicBends:bends}:rest):p)};
  if(!point)return next;
@@ -121,9 +127,11 @@ export function editSchematicBendAt(project:Project,diagram:SchematicDiagram,id:
 export function schematicApproachDragOrigin(diagram:SchematicDiagram,id:string,pinId:string,selectedPart:string):Point|null {
  if(!diagram.manualLayout||id!==selectedPart)return null;
  const bend=diagram.components.find(c=>c.id===id)?.terminals.find(t=>t.pinId===pinId)?.manualBend;
- if(!bend)return null;
+ const c=diagram.components.find(c=>c.id===id);
+ if(!c)return null;
  const routing=routeManualSchematic(diagram),path=routing.paths.find(p=>p.componentId===id&&p.pinId===pinId);
  if(!path)return null;
+ if(!bend)return schematicAutomaticApproachGrip(path.points,c.x+c.width+8,[...routing.crossings,...routing.junctions],routing.paths.filter(p=>p!==path).map(p=>p.points))?.center??null;
  const grip=schematicSegmentGrips(path.points,[bend,...(bend.via??[])],[...routing.crossings,...routing.junctions],routing.paths.filter(p=>p!==path).map(p=>p.points),true).find(g=>g.kind==='approach');
  return grip?grip.center:null;
 }
@@ -134,7 +142,20 @@ export function editSchematicApproach(project:Project,diagram:SchematicDiagram,i
  const part=project.parts.find(p=>p.id===id),bend=part?.schematicBends?.find(b=>b.pinId===pinId);
  const terminal=diagram.components.find(c=>c.id===id)?.terminals.find(t=>t.pinId===pinId);
  const net=diagram.nets.find(n=>n.id===terminal?.netId);
- if(!part||!bend||!terminal||!net)return null;
+ if(!part||!terminal||!net)return null;
+ if(!bend){
+  if(x===null)return project;
+  const c=diagram.components.find(c=>c.id===id)!;
+  const routing=routeManualSchematic(diagram),own=routing.paths.find(p=>p.componentId===id&&p.pinId===pinId);
+  const grip=own&&schematicAutomaticApproachGrip(own.points,c.x+c.width+8,[...routing.crossings,...routing.junctions],routing.paths.filter(p=>p!==own).map(p=>p.points));
+  if(!grip)return null;
+  if(x===grip.center.x)return project;
+  const next=editSchematicBend(project,diagram,id,pinId,grip.origin,[],x);
+  if(!next)return null;
+  const route=routeManualSchematic(manualSchematic(next,diagram)).paths.find(p=>p.componentId===id&&p.pinId===pinId);
+  if(!route||route.points.at(-2)?.x!==x||route.points.at(-3)?.x!==x||route.points.at(-3)?.y!==grip.origin.y)return null;
+  return next;
+ }
  const last=bend.via?.at(-1)??bend;
  if(x!==null&&(!Number.isInteger(x)||x<=last.x||x>8500||x>net.x-8||last.y===net.y))return null;
  const before=routeManualSchematic(diagram);
@@ -143,7 +164,10 @@ export function editSchematicApproach(project:Project,diagram:SchematicDiagram,i
  // A drag returning to the original lane must not create a new history entry.
  if(x!==null&&own?.points.at(-2)?.x===x)return project;
  const {approachX:previous,...rest}=bend;
- const next={...project,parts:project.parts.map(p=>p===part?{...p,schematicBends:part.schematicBends!.map(b=>b===bend?(x===null?rest:{...rest,approachX:x}):b)}:p)};
+ // Resetting a lane-only anchor restores the fully automatic route.
+ const next=x===null&&bend.y===terminal.y&&!bend.via?.length?editSchematicBend(project,diagram,id,pinId,null):
+  {...project,parts:project.parts.map(p=>p===part?{...p,schematicBends:part.schematicBends!.map(b=>b===bend?(x===null?rest:{...rest,approachX:x}):b)}:p)};
+ if(!next)return null;
  const after=routeManualSchematic(manualSchematic(next,diagram));
  if(after.unroutedNetIds.some(n=>!before.unroutedNetIds.includes(n)))return null;
  if(x!==null){

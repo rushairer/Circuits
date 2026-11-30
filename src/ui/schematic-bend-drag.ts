@@ -1,7 +1,7 @@
 import type { SchematicDiagram } from '../core/schematic.js';
 import { schematicBendDragOrigin } from '../core/schematic-bend-edit.js';
 import { routeManualSchematic } from '../core/schematic-manual-routing.js';
-import { schematicAutomaticGrip,schematicAutomaticEntryGrip } from '../core/schematic-automatic-grip.js';
+import { schematicAutomaticGrip,schematicAutomaticEntryGrip,schematicAutomaticApproachGrip } from '../core/schematic-automatic-grip.js';
 import { schematicSegmentGrips,constrainSchematicSegmentPoint,type SegmentAxis } from '../core/schematic-segment-grips.js';
 import { schematicDragPosition } from './schematic-component-drag.js';
 
@@ -64,9 +64,11 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
    const others=routing.paths.filter(p=>p!==path).map(p=>p.points);
    const automatic=bend?null:schematicAutomaticGrip(path.points,selected.x+selected.width+8,blocked,others);
    const entry=bend?null:schematicAutomaticEntryGrip(path.points,selected.x+selected.width+8,blocked,others);
+   const approach=bend?null:schematicAutomaticApproachGrip(path.points,selected.x+selected.width+8,blocked,others);
    const grips=bend?schematicSegmentGrips(path.points,[bend,...(bend.via??[])],blocked,others,true):[
     ...(automatic?[{index:0,axis:'horizontal' as const,center:automatic.center,kind:'automatic' as const}]:[]),
-    ...(entry?[{index:0,axis:'vertical' as const,center:entry.center,kind:'automatic-entry' as const}]:[])
+    ...(entry?[{index:0,axis:'vertical' as const,center:entry.center,kind:'automatic-entry' as const}]:[]),
+    ...(approach?[{index:-1,axis:'vertical' as const,center:approach.center,kind:'approach' as const}]:[])
    ];
    for(const grip of grips){
     const horizontal=grip.axis==='horizontal',w=horizontal?18:8,h=horizontal?8:18;

@@ -44,7 +44,8 @@ export function routeManualSchematic(diagram:SchematicDiagram):ManualRoutes {
    }
    // A stored corner is a constraint, never an electrical endpoint.
    if(bend&&(!Number.isInteger(bend.x)||!Number.isInteger(bend.y)||
-      startX<c.x+c.width+8||bend.y<89||bend.y>diagram.height-8||bend.y===start.y))return false;
+      startX<c.x+c.width+8||bend.y<89||bend.y>diagram.height-8||
+      (bend.y===start.y&&(bend.approachX===undefined||startX!==c.x+c.width+8||via.length>0))))return false;
    const obstacle=(s:Segment,first:boolean,last:boolean)=>{
     const r=bounds(s.a,s.b);
     return cards.some(o=>!(first&&o.id===c.id)&&intersects(r,o.rect))||
