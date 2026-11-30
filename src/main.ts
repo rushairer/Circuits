@@ -1108,7 +1108,7 @@ function syncSchematicLayout(){
   (diagram.manualLayout&&c?'<fieldset '+(locked?'disabled':'')+'><label for="schematic-layout-x">X 坐标</label><input type="number" step="1" min="38" max="8000" id="schematic-layout-x" value="'+c.x+'"/>'+
    '<label for="schematic-layout-y">Y 坐标</label><input type="number" step="1" min="93" max="20000" id="schematic-layout-y" value="'+c.y+'"/>'+
    '<button type="button" data-action="schematic-layout-move">移动所选元件</button></fieldset>'+
-   '<fieldset '+(locked?'disabled':'')+'><legend>引脚线路折点</legend><p>选中元件后拖动虚线方形手柄创建首个或后续折点（最多 4 个）；实线方形手柄可分别拖动或双击删除，最后一个删除后恢复自动布线；独占的自动水平走线可直接上下平移并创建首个折点；首个已保存折点前的垂直引出线、已保存折点之间、末端水平线段及独占的标签引入垂直线段上的长条手柄可垂直于线段方向平移，也可输入坐标。坐标必须位于元件右侧且避开其他器件及线路；不会修改物理导线。</p>'+
+   '<fieldset '+(locked?'disabled':'')+'><legend>引脚线路折点</legend><p>选中元件后拖动虚线方形手柄创建首个或后续折点（最多 4 个）；实线方形手柄可分别拖动或双击删除，最后一个删除后恢复自动布线；独占的自动水平走线可直接上下平移并创建首个折点；首个已保存折点前的垂直引出线、已保存折点之间、末端水平线段及独占的标签引入垂直线段上的长条手柄可垂直于线段方向平移，也可输入坐标。坐标必须位于元件右侧且避开其他器件及线路；不会修改物理导线。自动引出线已有垂直转折时，也可左右拖动其长条手柄创建折点。</p>'+
    '<label for="schematic-bend-pin">引脚</label><select id="schematic-bend-pin">'+c.terminals.map(t=>'<option value="'+escape(t.pinId)+'">'+escape(t.pinId+' · '+(t.netId??'NC')+(t.manualBend?' · '+t.manualBend.x+', '+t.manualBend.y+(t.manualBend.via?.length?'；'+t.manualBend.via.map(p=>p.x+','+p.y).join(';'):''):''))+'</option>').join('')+'</select>'+
    '<label for="schematic-bend-x">折点 X</label><input id="schematic-bend-x" type="number" step="1" placeholder="'+(c.x+c.width+8)+'"/>'+
    '<label for="schematic-bend-y">折点 Y</label><input id="schematic-bend-y" type="number" step="1" placeholder="'+(c.y+c.height+16)+'"/>'+
@@ -1150,11 +1150,11 @@ function applySchematicBend(reset:boolean,editVia=false,resetApproach=false){
  if(current)current.textContent=resetApproach?'已恢复标签引入线自动位置。':reset?'已恢复该引脚自动布线。':'已保存引脚折点，可在电路视图撤销。';
 }
 /** The numeric editor and live handle use the same immutable routing validator. */
-function prepareSchematicBendDrag(id:string,pin:string,index:number,approach=false,automatic=false){
+function prepareSchematicBendDrag(id:string,pin:string,index:number,approach=false,automatic=false,entry=false){
  if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return null;
  const diagram=createSchematic(project);
  if(!diagram.ok||!diagram.manualLayout)return null;
- const position=approach?schematicApproachDragOrigin(diagram,id,pin,schematicFocusPart):automatic?schematicAutomaticDragOrigin(diagram,id,pin,schematicFocusPart):schematicBendDragOrigin(diagram,id,pin,schematicFocusPart,index);
+ const position=approach?schematicApproachDragOrigin(diagram,id,pin,schematicFocusPart):automatic?schematicAutomaticDragOrigin(diagram,id,pin,schematicFocusPart,entry):schematicBendDragOrigin(diagram,id,pin,schematicFocusPart,index);
  if(!position)return null;
  const source=project;
  const next=(point:Point)=>project===source&&workspaceView==='schematic'&&!isRunning&&!unoPreview?.ok?

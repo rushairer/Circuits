@@ -327,3 +327,42 @@ test('automatic corridor editing authors one real terminal corner and preserves 
  assert.equal(schematicAutomaticDragOrigin(updated,'b1','positive','b1'),null);
  assert.deepEqual(editSchematicBendAt(next,updated,'b1','positive',0,null),manual);
 });
+
+
+test('automatic vertical entry grip uses the actual detour and rejects ambiguous geometry',async()=>{
+ const {schematicAutomaticEntryGrip:g}=await import('../.test-dist/core/schematic-automatic-grip.js');
+ const pin={x:436,y:155},escape={x:451,y:155},corner={x:451,y:245},end={x:762,y:245};
+ const path=[pin,escape,corner,end,{x:762,y:118},{x:770,y:118}];
+ assert.deepEqual(g(path,451,[],[]),{origin:corner,center:{x:451,y:200}});
+ assert.deepEqual(g(path,451,[{x:451,y:200}],[]),{origin:corner,center:{x:451,y:185}});
+ assert.deepEqual(g(path,451,[{x:451,y:200},{x:451,y:185}],[]),{origin:corner,center:{x:451,y:215}});
+ assert.equal(g(path,451,[{x:451,y:200},{x:451,y:185},{x:451,y:215}],[]),null);
+ assert.equal(g(path,451,[],[[{x:451,y:160},{x:451,y:170}]]),null);
+ assert.equal(g(path,451,[],[[{x:430,y:170},{x:470,y:170}]]),null);
+ assert.equal(g(path,451,[],[[{x:460,y:155},{x:460,y:245}]]),null);
+ assert.equal(g(path,452,[],[]),null);
+ assert.equal(g([pin,escape,{x:451,y:175},{x:762,y:175}],451,[],[]),null);
+ assert.equal(g([pin,escape,end],451,[],[]),null);
+ assert.deepEqual(g([pin,escape,{x:451,y:118},{x:762,y:118},{x:770,y:118}],451,[],[]),{origin:{x:451,y:118},center:{x:451,y:136.5}});
+ assert.equal(g([pin,escape,corner,{x:762,y:240}],451,[],[]),null);
+});
+
+test('automatic vertical entry converts to an authored corner without changing its row or electrical wires',async()=>{
+ const {schematicAutomaticDragOrigin}=await import('../.test-dist/core/schematic-bend-edit.js');
+ const original=demo();original.parts=original.parts.filter(p=>p.id==='b1'||p.id==='bb1');
+ original.wires=[{...original.wires[0],to:{componentId:'bb1',pinId:'top-plus-0'}}];
+ const manual=enableManualSchematic(original,createSchematic(original)),d=createSchematic(manual);
+ const own=routeManualSchematic(d).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(own);
+ const origin=schematicAutomaticDragOrigin(d,'b1','positive','b1',true);
+ assert.ok(origin);assert.deepEqual(origin,own.points[2]);
+ assert.equal(schematicAutomaticDragOrigin(d,'b1','positive','bb1',true),null);
+ const next=editSchematicBendAt(manual,d,'b1','positive',0,{x:origin.x+20,y:origin.y});
+ assert.ok(next);assert.ok(validProject(next));assert.deepEqual(next.wires,manual.wires);
+ assert.deepEqual(next.parts.find(p=>p.id==='b1').schematicBends,[{pinId:'positive',x:origin.x+20,y:origin.y}]);
+ const loaded=createSchematic(JSON.parse(JSON.stringify(next)));
+ const route=routeManualSchematic(loaded).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.deepEqual(route.points.slice(0,3),[own.points[0],{x:origin.x+20,y:own.points[0].y},{x:origin.x+20,y:origin.y}]);
+ assert.deepEqual(route.points.at(-1),own.points.at(-1));
+ assert.deepEqual(editSchematicBendAt(next,loaded,'b1','positive',0,null),manual);
+});

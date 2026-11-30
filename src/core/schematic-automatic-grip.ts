@@ -35,3 +35,30 @@ export function schematicAutomaticGrip(path:readonly Point[],escapeX:number,bloc
  }
  return null;
 }
+
+/** A real automatic entry detour can become a primary authored corner without
+ * moving its row. Reject shared/intersecting legs, not just crowded midpoints. */
+export function schematicAutomaticEntryGrip(path:readonly Point[],escapeX:number,blocked:readonly Point[],otherPaths:readonly (readonly Point[])[]):{origin:Point;center:Point}|null {
+ const [pin,escape,corner,next]=path;
+ if(!pin||!escape||!corner||!next||pin.y!==escape.y||pin.x>=escape.x||escape.x!==escapeX||
+    corner.x!==escape.x||Math.abs(corner.y-escape.y)<36||next.y!==corner.y||next.x<=corner.x)return null;
+ const top=Math.min(escape.y,corner.y),bottom=Math.max(escape.y,corner.y),x=escape.x;
+ if(otherPaths.some(points=>points.some((b,i)=>{
+  if(!i)return false;
+  const a=points[i-1];
+  if(a.x===x&&b.x===x)return Math.max(top,Math.min(a.y,b.y))<Math.min(bottom,Math.max(a.y,b.y));
+  return a.y===b.y&&a.y>top&&a.y<bottom&&x>=Math.min(a.x,b.x)&&x<=Math.max(a.x,b.x);
+ })))return null;
+ for(const fraction of [0.5,1/3,2/3]){
+  const center={x,y:top+(bottom-top)*fraction};
+  if(Math.min(center.y-top,bottom-center.y)<18)continue;
+  if(blocked.some(p=>Math.abs(p.x-center.x)<14&&Math.abs(p.y-center.y)<14))continue;
+  if(otherPaths.some(points=>points.some((b,i)=>{
+   if(!i)return false;
+   const a=points[i-1];
+   return center.x>=Math.min(a.x,b.x)-14&&center.x<=Math.max(a.x,b.x)+14&&center.y>=Math.min(a.y,b.y)-14&&center.y<=Math.max(a.y,b.y)+14;
+  })))continue;
+  return {origin:{...corner},center};
+ }
+ return null;
+}
