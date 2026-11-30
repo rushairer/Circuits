@@ -1056,8 +1056,10 @@ function applySchematicFocus(){
  if(focus)svg.setAttribute('data-schematic-focus-net',focus);
  else svg.removeAttribute('data-schematic-focus-net');
  const handles=svg.querySelector('[data-schematic-bend-handles]');
- if(workspaceView==='schematic'&&handles&&handles.getAttribute('data-shared-focus')!==focus)
-  syncSchematicBendHandles(app,createSchematic(project),!isRunning&&!unoPreview?.ok,schematicFocusPart,focus);
+ if(workspaceView==='schematic'&&handles&&handles.getAttribute('data-shared-focus')!==focus){
+  const diagram=createSchematic(project);
+  if(diagram.ok)syncSchematicBendHandles(app,diagram,!isRunning&&!unoPreview?.ok,schematicFocusPart,focus);
+ }
  for(const el of Array.from(svg.querySelectorAll<SVGElement>('[data-schematic-net]'))){
    const net=el.getAttribute('data-schematic-net');
    el.classList.toggle('sch-dimmed',Boolean(focus)&&net!==focus);

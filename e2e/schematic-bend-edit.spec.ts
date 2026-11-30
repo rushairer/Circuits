@@ -699,7 +699,9 @@ test('shared net approach inspector moves two terminal routes as one undoable ed
  await page.evaluate(()=>{
   const p=JSON.parse(localStorage.getItem('circuits-project')!);
   p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
-  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:500,y:93};
+  // Force a shared final vertical lane using a real unconnected obstacle.
+  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:38,y:500};
+  p.parts.push({...p.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}});
   localStorage.removeItem('circuits:workspaces:v1');
   localStorage.setItem('circuits-project',JSON.stringify(p));
  });
@@ -714,7 +716,7 @@ test('shared net approach inspector moves two terminal routes as one undoable ed
  const move=page.locator('[data-action="schematic-shared-move"]');
  await expect(lane.locator('option')).toHaveCount(1);
  await expect(lane.locator('option')).toContainText('2 个引脚');
- const original=Number(await lane.inputValue());
+ const original=Number(await lane.inputValue());expect(original).toBe(912);
  await x.fill('1');await move.click();
  await expect(page.locator('#schematic-shared-status')).toContainText('未修改工程');
  expect(await saved()).toEqual(before);
@@ -722,7 +724,8 @@ test('shared net approach inspector moves two terminal routes as one undoable ed
  await expect(page.locator('#schematic-shared-status')).toContainText('已平移共享通道');
  const after=await saved();
  expect(after.wires).toEqual(before.wires);
- expect(after.parts.map((p:any)=>p.schematicBends?.[0]?.approachX)).toEqual([original-20,original-20]);
+ expect(after.parts.slice(0,2).map((p:any)=>p.schematicBends?.[0]?.approachX)).toEqual([original-20,original-20]);
+ expect(after.parts[2]).toEqual(before.parts[2]);
  await page.locator('[data-action="run"]').click();await expect(move).toBeDisabled();
  await page.locator('[data-action="run"]').click();
  await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
@@ -736,7 +739,9 @@ test('shared approach grip previews all member routes, cancels and commits one v
  await page.evaluate(()=>{
   const p=JSON.parse(localStorage.getItem('circuits-project')!);
   p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
-  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:500,y:93};
+  // Force a shared final vertical lane using a real unconnected obstacle.
+  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:38,y:500};
+  p.parts.push({...p.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}});
   localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
  });
  await page.reload();
@@ -752,6 +757,7 @@ test('shared approach grip previews all member routes, cancels and commits one v
  await expect(grip).toHaveCount(1);
  await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
  const x=Number(await grip.getAttribute('data-shared-x')),y=Number(await grip.getAttribute('y'))+9;
+ expect(x).toBe(912);
  const coords=(x:number,y:number)=>svg.evaluate((el,p)=>{
   const q=new DOMPoint(p.x,p.y).matrixTransform((el as unknown as SVGSVGElement).getScreenCTM()!);
   return {x:q.x,y:q.y};
@@ -777,7 +783,8 @@ test('shared approach grip previews all member routes, cancels and commits one v
  await drag();await page.mouse.up();
  const after=await saved();
  expect(after.wires).toEqual(before.wires);
- expect(after.parts.map((p:any)=>p.schematicBends?.[0]?.approachX)).toEqual([x-20,x-20]);
+ expect(after.parts.slice(0,2).map((p:any)=>p.schematicBends?.[0]?.approachX)).toEqual([x-20,x-20]);
+ expect(after.parts[2]).toEqual(before.parts[2]);
  expect(await committed.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')))).toEqual(geometries);
  await expect(page.locator('#schematic-shared-status')).toContainText('已平移共享通道');
  await page.locator('[data-action="run"]').click();await expect(grip).toHaveCount(0);

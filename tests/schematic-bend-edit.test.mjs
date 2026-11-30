@@ -423,10 +423,20 @@ test('shared approach moves actual overlapping terminal routes atomically and pr
  const {manual}=fixture();
  manual.parts[0].schematicPosition={x:38,y:300};
  manual.parts[1].schematicPosition={x:500,y:93};
+ // Equal net membership alone does not imply overlapping final vertical legs.
+ const separate=createSchematic(manual);
+ const net=separate.components.find(c=>c.id==='b1').terminals.find(t=>t.pinId==='positive').netId;
+ assert.deepEqual(sharedSchematicApproachLanes(routeManualSchematic(separate).paths,net),[]);
+ // Stack the connected devices below an unconnected obstacle that blocks
+ // the early escape-to-label row. The real router must share a final lane.
+ manual.parts[1].schematicPosition={x:38,y:500};
+ manual.parts.push({...manual.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}});
  const d=createSchematic(manual),before=structuredClone(manual),routing=routeManualSchematic(d);
- const net=d.components.find(c=>c.id==='b1').terminals.find(t=>t.pinId==='positive').netId;
+ assert.ok(validProject(manual));assert.deepEqual(routing.unroutedNetIds,[]);
  const group=sharedSchematicApproachLanes(routing.paths,net)[0];
- assert.ok(group);assert.equal(group.members.length,2);
+ assert.ok(group);assert.equal(group.x,912);assert.equal(group.members.length,2);
+ assert.deepEqual(group.members.map(p=>p.componentId),['b1','r1']);
+ assert.ok(routing.junctions.some(j=>j.netId===net&&j.x===group.x&&j.y===362));
  assert.equal(moveSharedSchematicApproach(manual,d,net,group.x,group.x),manual);
  const next=moveSharedSchematicApproach(manual,d,net,group.x,group.x-20);
  assert.ok(next);assert.ok(validProject(next));assert.deepEqual(next.wires,manual.wires);
