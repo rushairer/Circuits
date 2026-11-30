@@ -552,3 +552,19 @@ test('shared horizontal tail edit moves both authored rows atomically and preser
   assert.deepEqual(path.points,[...member.points.slice(0,-4),{...member.points.at(-4),y:460},{...member.points.at(-3),y:460},...member.points.slice(-2)]);
  }
 });
+
+test('shared horizontal grip stays on common tail and avoids nearby strokes and controls',async()=>{
+ const {sharedSchematicHorizontalRows:g,sharedSchematicHorizontalGrip:grip}=await import('../.test-dist/core/schematic-shared-row.js');
+ const p=(id,x,lane=912)=>({componentId:id,pinId:'p',netId:'N1',points:[{x:x-15,y:360},{x,y:360},{x,y:450},{x:lane,y:450},{x:lane,y:118},{x:920,y:118}]});
+ const paths=[p('a',451),p('b',480,900)];
+ const row=g(paths,'N1')[0];assert.ok(row);
+ assert.deepEqual(grip(row,paths,[]),{x:690,y:450});
+ assert.deepEqual(grip(row,paths,[{x:690,y:450}]),{x:620,y:450});
+ assert.equal(grip(row,paths,[{x:690,y:450},{x:620,y:450},{x:760,y:450}]),null);
+ const crossing=x=>({componentId:'c'+x,pinId:'q',netId:'N2',points:[{x,y:400},{x,y:500}]});
+ assert.deepEqual(grip(row,[...paths,crossing(690)],[]),{x:620,y:450});
+ assert.equal(grip(row,[...paths,crossing(690),crossing(620),crossing(760)],[]),null);
+ const short=[p('a',870),p('b',875,900)];
+ assert.equal(grip(g(short,'N1')[0],short,[]),null);
+ assert.equal(grip({...row,members:[paths[0]]},paths,[]),null);
+});

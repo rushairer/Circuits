@@ -1120,7 +1120,7 @@ function syncSharedSchematicApproach(focus:string){
    '<button type="button" data-action="schematic-shared-move">平移共享通道</button></fieldset>':'<p>当前网络没有可安全联动的末端通道。</p>')+
   '<p id="schematic-shared-status" role="status"></p></div>'+
   '<div class="field"><p>'+rows.length+' 条可联动的水平通道（有垂直折线的末端）</p>'+
-  (rows.length?'<p>一次上下移动所有共享水平线段，保留其他折点和末端垂直通道位置。</p>'+
+  (rows.length?'<p>拖动原理图中的共享水平长条手柄，或输入新 Y 坐标，一次上下移动所有共享水平线段，保留其他折点和末端垂直通道位置。</p>'+
    '<fieldset '+(locked?'disabled':'')+'><label for="schematic-shared-row">当前水平通道</label><select id="schematic-shared-row">'+
    rows.map(r=>'<option value="'+r.y+'">Y '+r.y+' · '+r.members.length+' 个引脚</option>').join('')+
    '</select><label for="schematic-shared-y">新 Y 坐标</label><input id="schematic-shared-y" type="number" step="1" min="89" max="20500"/>'+
@@ -1164,27 +1164,30 @@ function commitSharedSchematicApproach(next:Project,horizontal=false){
  if(message)message.textContent=horizontal?'已平移共享水平通道，可在电路视图撤销。':'已平移共享通道，可在电路视图撤销。';
 }
 /** Use the same atomic validator and visual history as the numeric editor. */
-function prepareSharedSchematicDrag(net:string,x:number){
+function prepareSharedSchematicDrag(net:string,coordinate:number,horizontal=false){
  if(workspaceView!=='schematic'||isRunning||unoPreview?.ok||
     app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value!==net)return null;
  const diagram=createSchematic(project);
- if(!diagram.ok||!diagram.manualLayout||
-    !sharedSchematicApproachLanes(routeManualSchematic(diagram).paths,net).some(l=>l.x===x))return null;
+ if(!diagram.ok||!diagram.manualLayout)return null;
+ const paths=routeManualSchematic(diagram).paths;
+ if(horizontal?!sharedSchematicHorizontalRows(paths,net).some(r=>r.y===coordinate):
+    !sharedSchematicApproachLanes(paths,net).some(l=>l.x===coordinate))return null;
  const source=project;
  const next=(point:Point)=>project===source&&workspaceView==='schematic'&&!isRunning&&!unoPreview?.ok&&
   app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value===net?
-  moveSharedSchematicApproach(project,diagram,net,x,point.x):null;
- return {position:{x,y:0},grid:gridEnabled?10:1,
+  (horizontal?moveSharedSchematicHorizontalRow(project,diagram,net,coordinate,point.y):
+   moveSharedSchematicApproach(project,diagram,net,coordinate,point.x)):null;
+ return {position:horizontal?{x:0,y:coordinate}:{x:coordinate,y:0},grid:gridEnabled?10:1,
   preview:(point:Point)=>{
    const updated=next(point);
    return updated?manualSchematicPreview(manualSchematic(updated,diagram)).routes:null;
   },
   commit:(point:Point)=>{
    const updated=next(point);
-   if(updated)commitSharedSchematicApproach(updated);
+   if(updated)commitSharedSchematicApproach(updated,horizontal);
   },
   reject:()=>{
-   const status=app.querySelector<HTMLElement>('#schematic-shared-status');
+   const status=app.querySelector<HTMLElement>(horizontal?'#schematic-shared-row-status':'#schematic-shared-status');
    if(status)status.textContent='无法安全联动，未修改工程。';
   }
  };

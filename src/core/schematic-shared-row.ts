@@ -43,6 +43,28 @@ export function sharedSchematicHorizontalRows(paths:readonly ManualPath[],netId:
  return rows.sort((a,b)=>a.y-b.y);
 }
 
+/** Choose a grip inside the common tail span, away from all other strokes
+ * and existing handles. Short or crowded rows remain numeric-only. */
+export function sharedSchematicHorizontalGrip(row:Row,paths:readonly ManualPath[],blocked:readonly Point[]):Point|null{
+ if(row.members.length<2)return null;
+ const tails=row.members.map(tail);
+ if(tails.some(t=>!t||t.origin.y!==row.y))return null;
+ const lo=Math.max(...tails.map(t=>t!.origin.x)),hi=Math.min(...tails.map(t=>t!.lane.x));
+ for(const f of [0.5,1/3,2/3]){
+  if((hi-lo)*Math.min(f,1-f)<18)continue;
+  const center={x:lo+(hi-lo)*f,y:row.y};
+  if(blocked.some(p=>Math.abs(p.x-center.x)<14&&Math.abs(p.y-center.y)<14))continue;
+  if(paths.some(p=>p.points.slice(1).some((b,i)=>{
+   if(row.members.includes(p)&&i===p.points.length-4)return false;
+   const a=p.points[i];
+   return center.x>=Math.min(a.x,b.x)-14&&center.x<=Math.max(a.x,b.x)+14&&
+    center.y>=Math.min(a.y,b.y)-14&&center.y<=Math.max(a.y,b.y)+14;
+  })))continue;
+  return center;
+ }
+ return null;
+}
+
 /** One immutable visual transaction. Every participating tail changes Y,
  * all other authored points, approach X, and real endpoints remain fixed. */
 export function moveSharedSchematicHorizontalRow(project:Project,diagram:SchematicDiagram,netId:string,oldY:number,newY:number):Project|null{
