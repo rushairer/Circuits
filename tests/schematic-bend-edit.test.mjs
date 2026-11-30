@@ -247,3 +247,44 @@ test('horizontal tail edit changes only the last authored Y, keeps endpoints and
  assert.equal(editSchematicBendAt(two,d,'b1','positive',1,{x:600,y:100000}),null);
  assert.deepEqual(two.parts[0].schematicBends,[{pinId:'positive',...first,via:[last]}]);
 });
+
+
+test('optional approach grip is independent of authored corners and rejects shared legs',async()=>{
+ const {schematicSegmentGrips:g}=await import('../.test-dist/core/schematic-segment-grips.js');
+ const a={x:451,y:245},path=[{x:436,y:155},{x:451,y:155},a,{x:762,y:245},{x:762,y:118},{x:770,y:118}];
+ const approach=(blocked=[],others=[])=>g(path,[a],blocked,others,true).find(g=>g.kind==='approach');
+ assert.deepEqual(approach(),{index:-1,axis:'vertical',center:{x:762,y:181.5},kind:'approach'});
+ assert.equal(g(path,[a],[],[]).some(g=>g.kind==='approach'),false);
+ assert.equal(approach([],[[{x:762,y:120},{x:762,y:140}]]),undefined);
+ assert.equal(approach([{x:762,y:181.5},{x:762,y:245-127/3},{x:762,y:245-254/3}]),undefined);
+});
+
+test('fixed label approach is schema-compatible, exact, reversible and electrically neutral',async()=>{
+ const {editSchematicApproach,schematicApproachDragOrigin}=await import('../.test-dist/core/schematic-bend-edit.js');
+ const original=demo();original.parts=original.parts.filter(p=>p.id==='b1'||p.id==='bb1');
+ original.wires=[{...original.wires[0],to:{componentId:'bb1',pinId:'top-plus-0'}}];
+ const manual=enableManualSchematic(original,createSchematic(original)),first={x:451,y:245};
+ const one=editSchematicBend(manual,createSchematic(manual),'b1','positive',first);
+ assert.ok(one);
+ const d=createSchematic(one),own=routeManualSchematic(d).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.ok(own);
+ const lane=own.points.at(-2).x;
+ assert.equal(schematicApproachDragOrigin(d,'b1','positive','b1').x,lane);
+ assert.equal(schematicApproachDragOrigin(d,'b1','positive','bb1'),null);
+ assert.equal(editSchematicApproach(one,d,'b1','positive',lane),one);
+ let moved=null;
+ for(const dx of [-10,-20,-30,10,20]){moved=editSchematicApproach(one,d,'b1','positive',lane+dx);if(moved&&moved!==one)break;}
+ assert.ok(moved&&moved!==one);
+ const bend=moved.parts[0].schematicBends[0],x=bend.approachX;
+ assert.ok(validProject(moved));assert.deepEqual(moved.wires,one.wires);
+ assert.deepEqual(bend,{pinId:'positive',...first,approachX:x});
+ const loaded=createSchematic(JSON.parse(JSON.stringify(moved))),route=routeManualSchematic(loaded).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.equal(route.points.at(-2).x,x);assert.equal(route.points.at(-3).x,x);
+ assert.deepEqual(route.points[0],own.points[0]);assert.deepEqual(route.points.at(-1),own.points.at(-1));
+ assert.equal(editSchematicApproach(moved,loaded,'b1','positive',451),null);
+ assert.equal(editSchematicApproach(moved,loaded,'b1','positive',100000),null);
+ const bad=structuredClone(moved);bad.parts[0].schematicBends[0].approachX=451;
+ assert.equal(validProject(bad),false);
+ assert.deepEqual(editSchematicApproach(moved,loaded,'b1','positive',null),one);
+ assert.deepEqual(resetManualSchematic(moved),resetManualSchematic(one));
+});

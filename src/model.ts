@@ -3,7 +3,7 @@ export type LedColor='red'|'green'|'yellow'|'orange'|'blue'|'white';
 /** Resistor input prefix; electrical values remain stored in ohms. */
 export type ResistanceUnit='p'|'n'|'u'|'m'|'ohm'|'k'|'M'|'G';
 export const MAX_SCHEMATIC_VIA=3;
-export interface SchematicBend { pinId:string; x:number; y:number; via?:{x:number;y:number}[] }
+export interface SchematicBend { pinId:string; x:number; y:number; via?:{x:number;y:number}[]; approachX?:number }
 export interface Part { id:string; kind:Kind; x:number; y:number; value?:number; name?:string; resistanceUnit?:ResistanceUnit; initialVolts?:number; closed?:boolean; contactOhms?:number; rotation:number; ledColor?:LedColor; schematicPosition?:{x:number;y:number}; schematicBends?:SchematicBend[] }
 export interface Endpoint { componentId:string; pinId:string }
 /** Wire connector types affect drawing hardware only, never electrical connectivity. */
@@ -73,6 +73,7 @@ export function validProject(v:unknown):v is Project {
            x=point.x;
          }
        }
+       if(b.approachX!==undefined&&(!Number.isInteger(b.approachX)||b.approachX<=(b.via?.at(-1)?.x??b.x)||b.approachX>8500))return false;
        usedPins.add(b.pinId);
      }
    }

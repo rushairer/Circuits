@@ -44,7 +44,7 @@ export function manualSchematic(project:Project,diagram:SchematicDiagram):Schema
    const {manualBend:previous,...terminal}=t;
    const bend=bends.get(c.id)?.find(b=>b.pinId===t.pinId);
    return {...terminal,x:t.x+p.x-c.x,y:t.y+p.y-c.y,
-    ...(bend&&t.netId?{manualBend:{x:bend.x,y:bend.y,...(bend.via?.length?{via:bend.via.map(p=>({x:p.x,y:p.y}))}:{})}}:{})};
+    ...(bend&&t.netId?{manualBend:{x:bend.x,y:bend.y,...(bend.via?.length?{via:bend.via.map(p=>({x:p.x,y:p.y}))}:{}),...(bend.approachX!==undefined?{approachX:bend.approachX}:{})}}:{})};
   })};
  });
  const netX=Math.max(770,...components.map(c=>c.x+c.width+65));

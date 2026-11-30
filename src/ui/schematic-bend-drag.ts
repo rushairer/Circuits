@@ -62,17 +62,18 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
    const path=routing.paths.find(p=>p.componentId===selected.id&&p.pinId===terminal.pinId);
    if(!path)continue;
    const others=routing.paths.filter(p=>p!==path).map(p=>p.points);
-   for(const grip of schematicSegmentGrips(path.points,[bend,...(bend.via??[])],blocked,others)){
+   for(const grip of schematicSegmentGrips(path.points,[bend,...(bend.via??[])],blocked,others,true)){
     const horizontal=grip.axis==='horizontal',w=horizontal?18:8,h=horizontal?8:18;
     const node=document.createElementNS(ns,'rect');
     node.setAttribute('class','sch-segment-handle');
     node.setAttribute('data-bend-part',selected.id);node.setAttribute('data-bend-pin',terminal.pinId);
     node.setAttribute('data-segment-bend-index',String(grip.index));
     node.setAttribute('data-segment-axis',grip.axis);
+    if(grip.kind)node.setAttribute('data-segment-kind',grip.kind);
     node.setAttribute('x',String(grip.center.x-w/2));node.setAttribute('y',String(grip.center.y-h/2));
     node.setAttribute('width',String(w));node.setAttribute('height',String(h));node.setAttribute('rx','2');
     const title=document.createElementNS(ns,'title');
-    title.textContent=horizontal?'上下平移水平线段':'左右平移垂直线段';
+    title.textContent=grip.kind==='approach'?'左右平移网络标签引入线':horizontal?'上下平移水平线段':'左右平移垂直线段';
     node.append(title);layer.prepend(node);blocked.push(grip.center);
    }
   }
@@ -81,7 +82,7 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
 }
 
 type Gesture={id:number;svg:SVGSVGElement;handle:SVGRectElement;start:Point;plan:Plan;axis:SegmentAxis|null;layer:SVGGElement|null;key:string|null;markup:string|null};
-export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number)=>Plan|null){
+export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number,approach?:boolean)=>Plan|null){
  let gesture:Gesture|null=null;
  const local=(svg:SVGSVGElement,e:Pointer):Point|null=>{
   const matrix=svg.getScreenCTM();if(!matrix)return null;
@@ -111,7 +112,7 @@ export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:
    const axis=rawAxis==='horizontal'||rawAxis==='vertical'?rawAxis:null;
    if(handle.classList.contains('sch-segment-handle')&&!axis)return false;
    const index=Number(handle.getAttribute(axis?'data-segment-bend-index':'data-schematic-bend-index')??'-1');
-   const start=local(svg,e),plan=prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index);
+   const start=local(svg,e),plan=prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach');
    if(!start||!plan)return false;
    cancel();gesture={id:e.pointerId,svg,handle,start,plan,axis,layer:null,key:null,markup:null};return true;
   },

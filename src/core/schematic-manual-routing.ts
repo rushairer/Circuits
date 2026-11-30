@@ -55,8 +55,11 @@ export function routeManualSchematic(diagram:SchematicDiagram):ManualRoutes {
    const candidates:{path:ManualPath;ss:Segment[];cost:number}[]=[];
    // The source always exits its real right-side pin; the final lead enters
    // the matching net label from the left. Try deterministic detour corridors.
-   for(const y of bend?[bend.y]:rows)for(let lane=8;lane<=56;lane+=8){
-    const endX=net.x-lane;if(endX<lastX||(bend&&endX===lastX))continue;
+   const fixed=bend?.approachX;
+   if(fixed!==undefined&&(!Number.isInteger(fixed)||fixed<=lastX||fixed>8500||fixed>net.x-8))return false;
+   const approachCandidates=fixed===undefined?Array.from({length:7},(_,i)=>net.x-8*(i+1)):[fixed];
+   for(const y of bend?[bend.y]:rows)for(const endX of approachCandidates){
+    if(endX<lastX||(bend&&endX===lastX))continue;
     const lastY=via.at(-1)?.y??y;
     const raw=[start,{x:startX,y:start.y},{x:startX,y},...detour,{x:endX,y:lastY},{x:endX,y:finish.y},finish];
     const candidate:ManualPath={netId:net.id,componentId:c.id,pinId:t.pinId,points:raw.filter((p,i)=>i===0||!same(p,raw[i-1]))};

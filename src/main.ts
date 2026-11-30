@@ -1,5 +1,5 @@
 import { createSchematicBendDrag,isSchematicBendDragTarget,syncSchematicBendHandles } from './ui/schematic-bend-drag.js';
-import { editSchematicBend,editSchematicBendAt,schematicBendDragOrigin,parseSchematicVia } from './core/schematic-bend-edit.js';
+import { editSchematicBend,editSchematicBendAt,schematicBendDragOrigin,parseSchematicVia,schematicApproachDragOrigin,editSchematicApproach } from './core/schematic-bend-edit.js';
 import './style.css';
 import { bindCanvasPointers, type CanvasClick, type CanvasPointer } from './ui/pointer-input.js';
 import { DEFAULT_WIRE_COLOR, WIRE_COLOR_PRESETS, wireColorForDigit, wireColorOptions } from './core/wire-colors.js';
@@ -1108,11 +1108,11 @@ function syncSchematicLayout(){
   (diagram.manualLayout&&c?'<fieldset '+(locked?'disabled':'')+'><label for="schematic-layout-x">X 坐标</label><input type="number" step="1" min="38" max="8000" id="schematic-layout-x" value="'+c.x+'"/>'+
    '<label for="schematic-layout-y">Y 坐标</label><input type="number" step="1" min="93" max="20000" id="schematic-layout-y" value="'+c.y+'"/>'+
    '<button type="button" data-action="schematic-layout-move">移动所选元件</button></fieldset>'+
-   '<fieldset '+(locked?'disabled':'')+'><legend>引脚线路折点</legend><p>选中元件后拖动虚线方形手柄创建首个或后续折点（最多 4 个）；实线方形手柄可分别拖动或双击删除，最后一个删除后恢复自动布线；首个已保存折点前的垂直引出线、已保存折点之间及末端水平线段上的长条手柄可垂直于线段方向平移，也可输入坐标。坐标必须位于元件右侧且避开其他器件及线路；不会修改物理导线。</p>'+
+   '<fieldset '+(locked?'disabled':'')+'><legend>引脚线路折点</legend><p>选中元件后拖动虚线方形手柄创建首个或后续折点（最多 4 个）；实线方形手柄可分别拖动或双击删除，最后一个删除后恢复自动布线；首个已保存折点前的垂直引出线、已保存折点之间、末端水平线段及独占的标签引入垂直线段上的长条手柄可垂直于线段方向平移，也可输入坐标。坐标必须位于元件右侧且避开其他器件及线路；不会修改物理导线。</p>'+
    '<label for="schematic-bend-pin">引脚</label><select id="schematic-bend-pin">'+c.terminals.map(t=>'<option value="'+escape(t.pinId)+'">'+escape(t.pinId+' · '+(t.netId??'NC')+(t.manualBend?' · '+t.manualBend.x+', '+t.manualBend.y+(t.manualBend.via?.length?'；'+t.manualBend.via.map(p=>p.x+','+p.y).join(';'):''):''))+'</option>').join('')+'</select>'+
    '<label for="schematic-bend-x">折点 X</label><input id="schematic-bend-x" type="number" step="1" placeholder="'+(c.x+c.width+8)+'"/>'+
    '<label for="schematic-bend-y">折点 Y</label><input id="schematic-bend-y" type="number" step="1" placeholder="'+(c.y+c.height+16)+'"/>'+
-   '<button type="button" data-action="schematic-bend-apply">应用首个折点</button><label for="schematic-bend-via">后续折点（最多 3 个，X 递增）</label><input id="schematic-bend-via" type="text" maxlength="128" placeholder="600,260;720,280"/><small>先保存首个折点；此处整体替换后续折点，留空则清除后续折点。</small><button type="button" data-action="schematic-bend-via">应用后续折点</button><button type="button" data-action="schematic-bend-reset">恢复该引脚自动布线</button></fieldset>':'')+
+   '<button type="button" data-action="schematic-bend-apply">应用首个折点</button><label for="schematic-bend-via">后续折点（最多 3 个，X 递增）</label><input id="schematic-bend-via" type="text" maxlength="128" placeholder="600,260;720,280"/><small>先保存首个折点；此处整体替换后续折点，留空则清除后续折点。</small><button type="button" data-action="schematic-bend-via">应用后续折点</button><button type="button" data-action="schematic-approach-reset">恢复标签引入线自动位置</button><button type="button" data-action="schematic-bend-reset">恢复该引脚自动布线</button></fieldset>':'')+
   '<p id="schematic-layout-status" role="status">'+(locked?'请先停止仿真或 Arduino 预览。':'')+'</p></div>';
 }
 function editSchematicLayout(move:boolean){
@@ -1130,7 +1130,7 @@ function editSchematicLayout(move:boolean){
  const before=copy();project=next;commitVisualEdit(before);
  if(move)applySchematicPartFocus(true);
 }
-function applySchematicBend(reset:boolean,editVia=false){
+function applySchematicBend(reset:boolean,editVia=false,resetApproach=false){
  if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return;
  const diagram=createSchematic(project);
  if(!diagram.ok||!diagram.manualLayout)return;
@@ -1140,25 +1140,25 @@ function applySchematicBend(reset:boolean,editVia=false){
  if(!pin||!status)return;
  const first=diagram.components.find(c=>c.id===schematicFocusPart)?.terminals.find(t=>t.pinId===pin.value)?.manualBend;
  const via=editVia?parseSchematicVia(app.querySelector<HTMLInputElement>('#schematic-bend-via')?.value??''):null;
- const next=reset?editSchematicBend(project,diagram,schematicFocusPart,pin.value,null):
+ const next=resetApproach?editSchematicApproach(project,diagram,schematicFocusPart,pin.value,null):reset?editSchematicBend(project,diagram,schematicFocusPart,pin.value,null):
    editVia?(first&&via?editSchematicBend(project,diagram,schematicFocusPart,pin.value,{x:first.x,y:first.y},via):null):
    x?.value.trim()&&y?.value.trim()?editSchematicBend(project,diagram,schematicFocusPart,pin.value,{x:Number(x.value),y:Number(y.value)}):null;
  if(!next){status.textContent='折点无效或无法安全布线，未修改工程。';return;}
  if(next===project){status.textContent='没有需要保存的修改。';return;}
  const before=copy();project=next;commitVisualEdit(before);
  const current=app.querySelector<HTMLElement>('#schematic-layout-status');
- if(current)current.textContent=reset?'已恢复该引脚自动布线。':'已保存引脚折点，可在电路视图撤销。';
+ if(current)current.textContent=resetApproach?'已恢复标签引入线自动位置。':reset?'已恢复该引脚自动布线。':'已保存引脚折点，可在电路视图撤销。';
 }
 /** The numeric editor and live handle use the same immutable routing validator. */
-function prepareSchematicBendDrag(id:string,pin:string,index:number){
+function prepareSchematicBendDrag(id:string,pin:string,index:number,approach=false){
  if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return null;
  const diagram=createSchematic(project);
  if(!diagram.ok||!diagram.manualLayout)return null;
- const position=schematicBendDragOrigin(diagram,id,pin,schematicFocusPart,index);
+ const position=approach?schematicApproachDragOrigin(diagram,id,pin,schematicFocusPart):schematicBendDragOrigin(diagram,id,pin,schematicFocusPart,index);
  if(!position)return null;
  const source=project;
  const next=(point:Point)=>project===source&&workspaceView==='schematic'&&!isRunning&&!unoPreview?.ok?
-  editSchematicBendAt(project,diagram,id,pin,index,point):null;
+  (approach?editSchematicApproach(project,diagram,id,pin,point.x):editSchematicBendAt(project,diagram,id,pin,index,point)):null;
  return {position,grid:gridEnabled?10:1,
   preview:(point:Point)=>{
    const updated=next(point);
@@ -1740,6 +1740,7 @@ function handleClick(e:CanvasClick){
  case 'schematic-layout-move':editSchematicLayout(true);break;
  case 'schematic-bend-apply':applySchematicBend(false);break;
  case 'schematic-bend-reset':applySchematicBend(true);break;
+ case 'schematic-approach-reset':applySchematicBend(false,false,true);break;
  case 'schematic-bend-via':applySchematicBend(false,true);break;
  case 'quick-toggle-switch':
  case 'toggle-switch':{

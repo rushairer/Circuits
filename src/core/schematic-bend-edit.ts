@@ -2,6 +2,7 @@ import { MAX_SCHEMATIC_VIA, type Project } from '../model.js';
 import type { SchematicDiagram } from './schematic.js';
 import { manualSchematic } from './schematic-layout.js';
 import { routeManualSchematic } from './schematic-manual-routing.js';
+import { schematicSegmentGrips } from './schematic-segment-grips.js';
 
 type Point={x:number;y:number};
 
@@ -63,10 +64,11 @@ export function editSchematicBend(project:Project,diagram:SchematicDiagram,id:st
    if(!p||!Number.isInteger(p.x)||!Number.isInteger(p.y)||p.x<=x||p.x>8500||p.y<89||p.y>diagram.height-8||p.y>20500)return null;
    x=p.x;
   }
+  if(old?.approachX!==undefined&&old.approachX<=x)return null;
   if(old?.x===point.x&&old.y===point.y&&JSON.stringify(old.via??[])===JSON.stringify(via))return project;
  }else if(!old)return project;
  const bends=existing.filter(b=>b.pinId!==pinId);
- if(point)bends.push({pinId,x:point.x,y:point.y,...(via.length?{via:via.map(p=>({x:p.x,y:p.y}))}:{})});
+ if(point)bends.push({pinId,x:point.x,y:point.y,...(via.length?{via:via.map(p=>({x:p.x,y:p.y}))}:{}),...(old?.approachX!==undefined?{approachX:old.approachX}:{})});
  const {schematicBends,...rest}=part;
  const next={...project,parts:project.parts.map(p=>p===part?(bends.length?{...rest,schematicBends:bends}:rest):p)};
  if(!point)return next;
@@ -112,4 +114,40 @@ export function editSchematicBendAt(project:Project,diagram:SchematicDiagram,id:
  }else if(point)points[index]={x:point.x,y:point.y};
  else points.splice(index,1);
  return editSchematicBend(project,diagram,id,pinId,points[0]??null,points.slice(1));
+}
+
+/** The final vertical dogleg is a separate presentation constraint, not a corner. */
+export function schematicApproachDragOrigin(diagram:SchematicDiagram,id:string,pinId:string,selectedPart:string):Point|null {
+ if(!diagram.manualLayout||id!==selectedPart)return null;
+ const bend=diagram.components.find(c=>c.id===id)?.terminals.find(t=>t.pinId===pinId)?.manualBend;
+ if(!bend)return null;
+ const routing=routeManualSchematic(diagram),path=routing.paths.find(p=>p.componentId===id&&p.pinId===pinId);
+ if(!path)return null;
+ const grip=schematicSegmentGrips(path.points,[bend,...(bend.via??[])],[...routing.crossings,...routing.junctions],routing.paths.filter(p=>p!==path).map(p=>p.points),true).find(g=>g.kind==='approach');
+ return grip?grip.center:null;
+}
+
+/** Fix or clear the label-approach X without changing the authored corners. */
+export function editSchematicApproach(project:Project,diagram:SchematicDiagram,id:string,pinId:string,x:number|null):Project|null {
+ if(!diagram.manualLayout)return null;
+ const part=project.parts.find(p=>p.id===id),bend=part?.schematicBends?.find(b=>b.pinId===pinId);
+ const terminal=diagram.components.find(c=>c.id===id)?.terminals.find(t=>t.pinId===pinId);
+ const net=diagram.nets.find(n=>n.id===terminal?.netId);
+ if(!part||!bend||!terminal||!net)return null;
+ const last=bend.via?.at(-1)??bend;
+ if(x!==null&&(!Number.isInteger(x)||x<=last.x||x>8500||x>net.x-8||last.y===net.y))return null;
+ const before=routeManualSchematic(diagram);
+ if(x===null&&bend.approachX===undefined)return project;
+ const own=before.paths.find(p=>p.componentId===id&&p.pinId===pinId);
+ // A drag returning to the original lane must not create a new history entry.
+ if(x!==null&&own?.points.at(-2)?.x===x)return project;
+ const {approachX:previous,...rest}=bend;
+ const next={...project,parts:project.parts.map(p=>p===part?{...p,schematicBends:part.schematicBends!.map(b=>b===bend?(x===null?rest:{...rest,approachX:x}):b)}:p)};
+ const after=routeManualSchematic(manualSchematic(next,diagram));
+ if(after.unroutedNetIds.some(n=>!before.unroutedNetIds.includes(n)))return null;
+ if(x!==null){
+  const route=after.paths.find(p=>p.componentId===id&&p.pinId===pinId);
+  if(!route||route.points.at(-2)?.x!==x||route.points.at(-3)?.x!==x||route.points.at(-3)?.y!==last.y)return null;
+ }
+ return next;
 }
