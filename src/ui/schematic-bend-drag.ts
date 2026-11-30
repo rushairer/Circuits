@@ -1,6 +1,7 @@
 import type { SchematicDiagram } from '../core/schematic.js';
 import { schematicBendDragOrigin } from '../core/schematic-bend-edit.js';
 import { routeManualSchematic } from '../core/schematic-manual-routing.js';
+import { schematicAutomaticGrip } from '../core/schematic-automatic-grip.js';
 import { schematicSegmentGrips,constrainSchematicSegmentPoint,type SegmentAxis } from '../core/schematic-segment-grips.js';
 import { schematicDragPosition } from './schematic-component-drag.js';
 
@@ -53,16 +54,18 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
  // Authored entry, internal and horizontal tail legs have a reversible one-axis representation. Use
  // actual routed geometry; do not offer controls on shared or unsafe strokes.
  const selected=diagram.components.find(c=>c.id===selectedPart);
- if(selected?.terminals.some(t=>t.manualBend)){
+ if(selected){
   const routing=routeManualSchematic(diagram);
   const blocked=[...stored,...routing.crossings,...routing.junctions];
   for(const terminal of selected.terminals){
    const bend=terminal.manualBend;
-   if(!bend)continue;
    const path=routing.paths.find(p=>p.componentId===selected.id&&p.pinId===terminal.pinId);
    if(!path)continue;
    const others=routing.paths.filter(p=>p!==path).map(p=>p.points);
-   for(const grip of schematicSegmentGrips(path.points,[bend,...(bend.via??[])],blocked,others,true)){
+   const automatic=bend?null:schematicAutomaticGrip(path.points,selected.x+selected.width+8,blocked,others);
+   const grips=bend?schematicSegmentGrips(path.points,[bend,...(bend.via??[])],blocked,others,true):
+    automatic?[{index:0,axis:'horizontal' as const,center:automatic.center,kind:'automatic' as const}]:[];
+   for(const grip of grips){
     const horizontal=grip.axis==='horizontal',w=horizontal?18:8,h=horizontal?8:18;
     const node=document.createElementNS(ns,'rect');
     node.setAttribute('class','sch-segment-handle');
@@ -73,7 +76,7 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
     node.setAttribute('x',String(grip.center.x-w/2));node.setAttribute('y',String(grip.center.y-h/2));
     node.setAttribute('width',String(w));node.setAttribute('height',String(h));node.setAttribute('rx','2');
     const title=document.createElementNS(ns,'title');
-    title.textContent=grip.kind==='approach'?'左右平移网络标签引入线':horizontal?'上下平移水平线段':'左右平移垂直线段';
+    title.textContent=grip.kind==='automatic'?'上下平移自动线段并创建折点':grip.kind==='approach'?'左右平移网络标签引入线':horizontal?'上下平移水平线段':'左右平移垂直线段';
     node.append(title);layer.prepend(node);blocked.push(grip.center);
    }
   }
@@ -82,7 +85,7 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
 }
 
 type Gesture={id:number;svg:SVGSVGElement;handle:SVGRectElement;start:Point;plan:Plan;axis:SegmentAxis|null;layer:SVGGElement|null;key:string|null;markup:string|null};
-export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number,approach?:boolean)=>Plan|null){
+export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number,approach?:boolean,automatic?:boolean)=>Plan|null){
  let gesture:Gesture|null=null;
  const local=(svg:SVGSVGElement,e:Pointer):Point|null=>{
   const matrix=svg.getScreenCTM();if(!matrix)return null;
@@ -112,7 +115,7 @@ export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:
    const axis=rawAxis==='horizontal'||rawAxis==='vertical'?rawAxis:null;
    if(handle.classList.contains('sch-segment-handle')&&!axis)return false;
    const index=Number(handle.getAttribute(axis?'data-segment-bend-index':'data-schematic-bend-index')??'-1');
-   const start=local(svg,e),plan=prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach');
+   const start=local(svg,e),plan=prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach',handle.getAttribute('data-segment-kind')==='automatic');
    if(!start||!plan)return false;
    cancel();gesture={id:e.pointerId,svg,handle,start,plan,axis,layer:null,key:null,markup:null};return true;
   },

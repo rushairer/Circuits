@@ -3,6 +3,7 @@ import type { SchematicDiagram } from './schematic.js';
 import { manualSchematic } from './schematic-layout.js';
 import { routeManualSchematic } from './schematic-manual-routing.js';
 import { schematicSegmentGrips } from './schematic-segment-grips.js';
+import { schematicAutomaticGrip } from './schematic-automatic-grip.js';
 
 type Point={x:number;y:number};
 
@@ -150,4 +151,16 @@ export function editSchematicApproach(project:Project,diagram:SchematicDiagram,i
   if(!route||route.points.at(-2)?.x!==x||route.points.at(-3)?.x!==x||route.points.at(-3)?.y!==last.y)return null;
  }
  return next;
+}
+
+/** A routed automatic corridor has a real (not guessed) starting row. */
+export function schematicAutomaticDragOrigin(diagram:SchematicDiagram,id:string,pinId:string,selectedPart:string):Point|null {
+ if(!diagram.manualLayout||id!==selectedPart)return null;
+ const component=diagram.components.find(c=>c.id===id);
+ const terminal=component?.terminals.find(t=>t.pinId===pinId);
+ if(!component||!terminal?.netId||terminal.manualBend)return null;
+ const routing=routeManualSchematic(diagram);
+ const path=routing.paths.find(p=>p.componentId===id&&p.pinId===pinId);
+ if(!path)return null;
+ return schematicAutomaticGrip(path.points,component.x+component.width+8,[...routing.crossings,...routing.junctions],routing.paths.filter(p=>p!==path).map(p=>p.points))?.origin??null;
 }

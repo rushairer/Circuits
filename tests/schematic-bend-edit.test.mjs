@@ -288,3 +288,42 @@ test('fixed label approach is schema-compatible, exact, reversible and electrica
  assert.deepEqual(editSchematicApproach(moved,loaded,'b1','positive',null),one);
  assert.deepEqual(resetManualSchematic(moved),resetManualSchematic(one));
 });
+
+
+test('automatic horizontal grips use the real corridor and reject shared or ambiguous strokes',async()=>{
+ const {schematicAutomaticGrip:g}=await import('../.test-dist/core/schematic-automatic-grip.js');
+ const pin={x:436,y:155},escape={x:451,y:155},lane={x:751,y:155},approach={x:751,y:118},label={x:790,y:118};
+ const flat=[pin,escape,lane,approach,label],detour={x:451,y:245};
+ assert.deepEqual(g(flat,451,[],[]),{origin:escape,center:{x:601,y:155}});
+ assert.deepEqual(g([pin,escape,detour,{x:751,y:245},approach,label],451,[],[]),{origin:detour,center:{x:601,y:245}});
+ assert.deepEqual(g(flat,451,[{x:601,y:155}],[]),{origin:escape,center:{x:551,y:155}});
+ assert.equal(g(flat,451,[],[[{x:470,y:155},{x:490,y:155}]]),null);
+ assert.equal(g(flat,451,[],[[{x:470,y:120},{x:470,y:180}]]),null);
+ assert.equal(g(flat,451,[{x:601,y:155},{x:551,y:155},{x:651,y:155}],[]),null);
+ assert.equal(g(flat,452,[],[]),null);
+ assert.equal(g([pin,escape,{x:470,y:155},{x:470,y:118},label],451,[],[]),null);
+ assert.equal(g([pin,escape,lane,{x:752,y:118},label],451,[],[]),null);
+ assert.deepEqual(g([pin,escape,{x:451,y:118},approach,label],451,[],[]),{origin:{x:451,y:118},center:{x:601,y:118}});
+ assert.deepEqual(g([pin,escape,lane,{x:790,y:155}],451,[],[]),{origin:escape,center:{x:601,y:155}});
+});
+
+test('automatic corridor editing authors one real terminal corner and preserves the physical project',async()=>{
+ const {schematicAutomaticDragOrigin}=await import('../.test-dist/core/schematic-bend-edit.js');
+ const {constrainSchematicSegmentPoint}=await import('../.test-dist/core/schematic-segment-grips.js');
+ const original=demo();original.parts=original.parts.filter(p=>p.id==='b1'||p.id==='bb1');
+ original.wires=[{...original.wires[0],to:{componentId:'bb1',pinId:'top-plus-0'}}];
+ const manual=enableManualSchematic(original,createSchematic(original)),d=createSchematic(manual);
+ const origin=schematicAutomaticDragOrigin(d,'b1','positive','b1');
+ assert.ok(origin);assert.equal(origin.x,451);
+ assert.equal(schematicAutomaticDragOrigin(d,'b1','positive','bb1'),null);
+ assert.equal(schematicAutomaticDragOrigin(d,'b1','negative','b1'),null);
+ const own=routeManualSchematic(d).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ const next=editSchematicBendAt(manual,d,'b1','positive',0,constrainSchematicSegmentPoint(origin,{x:471,y:245},'horizontal'));
+ assert.ok(next);assert.ok(validProject(next));
+ assert.deepEqual(next.parts.find(p=>p.id==='b1').schematicBends,[{pinId:'positive',x:451,y:245}]);
+ assert.deepEqual(next.wires,manual.wires);
+ const updated=createSchematic(next),route=routeManualSchematic(updated).paths.find(p=>p.componentId==='b1'&&p.pinId==='positive');
+ assert.deepEqual(route.points[0],own.points[0]);assert.deepEqual(route.points.at(-1),own.points.at(-1));
+ assert.equal(schematicAutomaticDragOrigin(updated,'b1','positive','b1'),null);
+ assert.deepEqual(editSchematicBendAt(next,updated,'b1','positive',0,null),manual);
+});
