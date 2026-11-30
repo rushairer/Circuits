@@ -1,0 +1,83 @@
+import type { Project } from '../model.js';
+import type { SchematicDiagram } from './schematic.js';
+import { manualSchematic } from './schematic-layout.js';
+import { routeManualSchematic,type ManualPath } from './schematic-manual-routing.js';
+
+type Point={x:number;y:number};
+type Bend=NonNullable<Project['parts'][number]['schematicBends']>[number];
+type Lane={x:number;members:ManualPath[]};
+const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y;
+const overlap=(a:Point,b:Point,c:Point,d:Point)=>
+ a.x===b.x&&c.x===d.x&&a.x===c.x&&
+ Math.max(Math.min(a.y,b.y),Math.min(c.y,d.y))<Math.min(Math.max(a.y,b.y),Math.max(c.y,d.y));
+
+/** A group is a real shared final vertical corridor, not just a common net ID.
+ * All final approaches on that X participate; non-final overlapping legs
+ * make the group ambiguous and are deliberately left for a later editor. */
+export function sharedSchematicApproachLanes(paths:readonly ManualPath[],netId:string):Lane[]{
+ const own=paths.filter(p=>p.netId===netId),byX=new Map<number,ManualPath[]>();
+ for(const path of own){
+  if(path.points.length<5)continue;
+  const [origin,lane,end,label]=path.points.slice(-4);
+  if(origin.y!==lane.y||origin.x>=lane.x||lane.x!==end.x||lane.y===end.y||
+     end.y!==label.y||end.x>=label.x)continue;
+  const members=byX.get(lane.x)??[];
+  members.push(path);byX.set(lane.x,members);
+ }
+ const result:Lane[]=[];
+ for(const [x,members] of byX){
+  const legs=members.map(p=>p.points.slice(-3,-1));
+  if(!legs.some(([a,b],i)=>legs.some(([c,d],j)=>i!==j&&overlap(a,b,c,d))))continue;
+  if(own.some(p=>p.points.slice(1).some((b,i)=>
+   !(members.includes(p)&&i===p.points.length-3)&&legs.some(([c,d])=>overlap(p.points[i],b,c,d)))))continue;
+  result.push({x,members});
+ }
+ return result.sort((a,b)=>a.x-b.x);
+}
+
+/** Move every participating terminal together, validate the complete projection
+ * once, and retain all prior corners, real endpoints and electrical wires. */
+export function moveSharedSchematicApproach(project:Project,diagram:SchematicDiagram,netId:string,oldX:number,newX:number):Project|null{
+ if(!diagram.manualLayout||!Number.isInteger(newX)||newX>8500)return null;
+ const net=diagram.nets.find(n=>n.id===netId);
+ if(!net||newX>net.x-8)return null;
+ const before=routeManualSchematic(diagram);
+ const group=sharedSchematicApproachLanes(before.paths,netId).find(l=>l.x===oldX);
+ if(!group)return null;
+ if(oldX===newX)return project;
+ const changes=new Map<string,Map<string,Bend>>();
+ for(const path of group.members){
+  const component=diagram.components.find(c=>c.id===path.componentId);
+  const terminal=component?.terminals.find(t=>t.pinId===path.pinId&&t.netId===netId);
+  const part=project.parts.find(p=>p.id===path.componentId&&p.kind!=='breadboard');
+  if(!component||!terminal||!part)return null;
+  const origin=path.points.at(-4)!;
+  if(newX<=origin.x)return null;
+  const old=part.schematicBends?.find(b=>b.pinId===path.pinId);
+  if(old){
+   if(!same(old.via?.at(-1)??old,origin))return null;
+  }else{
+   const [pin,escape]=path.points;
+   if((path.points.length!==5&&path.points.length!==6)||pin.x!==terminal.x||pin.y!==terminal.y||
+      escape.x!==component.x+component.width+8||escape.y!==pin.y||origin.x!==escape.x||
+      (path.points.length===5?origin.y!==escape.y:origin.y===escape.y))return null;
+  }
+  const edits=changes.get(part.id)??new Map<string,Bend>();
+  edits.set(path.pinId,old?{...old,approachX:newX}:{pinId:path.pinId,...origin,approachX:newX});
+  changes.set(part.id,edits);
+ }
+ const next:Project={...project,parts:project.parts.map(p=>{
+  const edits=changes.get(p.id);
+  if(!edits)return p;
+  return {...p,schematicBends:[...(p.schematicBends??[]).filter(b=>!edits.has(b.pinId)),...edits.values()]};
+ })};
+ const after=routeManualSchematic(manualSchematic(next,diagram));
+ if(after.unroutedNetIds.some(n=>!before.unroutedNetIds.includes(n)))return null;
+ for(const path of group.members){
+  const updated=after.paths.find(p=>p.netId===netId&&p.componentId===path.componentId&&p.pinId===path.pinId);
+  const [lane,end,label]=path.points.slice(-3);
+  const expected=[...path.points.slice(0,-3),{x:newX,y:lane.y},{x:newX,y:end.y},label];
+  if(!updated||updated.points.length!==expected.length||!expected.every((p,i)=>same(p,updated.points[i])))return null;
+ }
+ return next;
+}

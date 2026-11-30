@@ -1,3 +1,5 @@
+import { sharedSchematicApproachLanes,moveSharedSchematicApproach } from './core/schematic-shared-approach.js';
+import { routeManualSchematic } from './core/schematic-manual-routing.js';
 import { createSchematicBendDrag,isSchematicBendDragTarget,syncSchematicBendHandles } from './ui/schematic-bend-drag.js';
 import { editSchematicBend,editSchematicBendAt,schematicBendDragOrigin,parseSchematicVia,schematicApproachDragOrigin,editSchematicApproach,schematicAutomaticDragOrigin } from './core/schematic-bend-edit.js';
 import './style.css';
@@ -1048,7 +1050,7 @@ function applySchematicFocus(){
  const options=select?Array.from(select.options).map(o=>o.value):[];
  const focus=options.includes(schematicFocusNet)?schematicFocusNet:'';
  if(select)select.value=focus;
- if(workspaceView==='schematic')syncSchematicWireEditor(app,project,focus);
+ if(workspaceView==='schematic'){syncSchematicWireEditor(app,project,focus);syncSharedSchematicApproach(focus);}
  const locate=app.querySelector<HTMLButtonElement>('[data-action="schematic-locate-net"]');
  if(locate)locate.disabled=!focus;
  if(focus)svg.setAttribute('data-schematic-focus-net',focus);
@@ -1094,6 +1096,41 @@ function applySchematicPartFocus(reveal=false){
  }
 }
 /** Separate presentation coordinates; never modify physical placement. */
+/** The shared branch editor is scoped to an actual focused net and real lanes. */
+function syncSharedSchematicApproach(focus:string){
+ const root=app.querySelector<HTMLElement>('#schematic-shared-approach');
+ if(!root)return;
+ const diagram=createSchematic(project);
+ if(!diagram.ok||!diagram.manualLayout||!focus){root.innerHTML='';return;}
+ const lanes=sharedSchematicApproachLanes(routeManualSchematic(diagram).paths,focus);
+ const locked=isRunning||Boolean(unoPreview?.ok);
+ root.innerHTML='<h2>共享网络走线</h2><div class="field"><p>'+escape(focus)+' · '+lanes.length+' 条可联动的末端垂直通道</p>'+
+  (lanes.length?'<p>同时调整使用同一通道的引脚，不改变实际连接或原有折点。仅在所有路径均可安全布线时保存。</p>'+
+   '<fieldset '+(locked?'disabled':'')+'><label for="schematic-shared-lane">当前通道</label><select id="schematic-shared-lane">'+
+   lanes.map(l=>'<option value="'+l.x+'">X '+l.x+' · '+l.members.length+' 个引脚</option>').join('')+
+   '</select><label for="schematic-shared-x">新 X 坐标</label><input id="schematic-shared-x" type="number" step="1" min="0" max="8500"/>'+
+   '<button type="button" data-action="schematic-shared-move">平移共享通道</button></fieldset>':'<p>当前网络没有可安全联动的末端通道。</p>')+
+  '<p id="schematic-shared-status" role="status"></p></div>';
+}
+function applySharedSchematicApproach(){
+ if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return;
+ const diagram=createSchematic(project);
+ const focus=app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value;
+ const lane=app.querySelector<HTMLSelectElement>('#schematic-shared-lane');
+ const x=app.querySelector<HTMLInputElement>('#schematic-shared-x');
+ const status=app.querySelector<HTMLElement>('#schematic-shared-status');
+ if(!diagram.ok||!focus||!lane||!x||!status)return;
+ const next=x.value.trim()?moveSharedSchematicApproach(project,diagram,focus,Number(lane.value),Number(x.value)):null;
+ if(!next){status.textContent='无法安全联动，未修改工程。';return;}
+ if(next===project){status.textContent='没有需要保存的修改。';return;}
+ const scroll=app.querySelector<HTMLElement>('.schematic-scroll');
+ const left=scroll?.scrollLeft??0,top=scroll?.scrollTop??0;
+ const before=copy();project=next;commitVisualEdit(before);
+ const current=app.querySelector<HTMLElement>('.schematic-scroll');
+ if(current){current.scrollLeft=left;current.scrollTop=top;}
+ const message=app.querySelector<HTMLElement>('#schematic-shared-status');
+ if(message)message.textContent='已平移共享通道，可在电路视图撤销。';
+}
 function syncSchematicLayout(){
  const root=app.querySelector<HTMLElement>('#schematic-layout');
  if(!root)return;
@@ -1388,7 +1425,7 @@ function renderImpl(){
   '<button type="button" data-action="auto-route-wires" '+editDisabled+
   ' title="自动绕开器件：选中导线时只整理所选，否则整理全部无手动折点的导线">↱ 智能避让</button></div><div class="tool-group" role="group" aria-label="代码与报表"><button data-action="code">〈/〉 代码</button><button data-action="bom-open" aria-label="查看自动生成的物料清单">▤ BOM</button><button data-action="schematic-open" aria-label="查看自动生成的原理图">◇ 原理图</button></div>'+renderWorkspaceTabs(workspaceView)+'<div class="tool-group" role="group" aria-label="视图与模型"><button data-action="grid">'+(gridEnabled?'网格吸附：开':'网格吸附：关')+'</button><button data-action="solver-mode" aria-label="切换仿真模型">'+(simulationMode==='classic'?'模型：固定 2V':simulationMode==='nonlinear'?'模型：非线性 DC（实验）':'模型：RC 暂态（实验）')+'</button><button data-action="scope-open" '+(!lastScopeCapture?'disabled':'')+' aria-label="打开模拟示波器">▤ 示波器</button></div><button class="run '+(isRunning?'active':'')+'" data-action="run">'+(isRunning?'■ 停止仿真':'▶ 开始仿真')+'</button></div><div class="workspace"><section class="canvas '+(spaceHeld?'pan-mode':'')+(notePlacement?' note-mode':'')+'" id="workspace-main" role="tabpanel" aria-labelledby="tab-'+workspaceView+'" data-view="'+workspaceView+'">' +(workspaceView==='circuit'?canvas()+quickMarkup+analysisHTML+(!scopeOpen?(lastTransient?rcPanel(lastTransient):lastNetwork?rcNetworkPanel(lastNetwork):''):'')+(scopeOpen&&lastScopeCapture?renderScopePanel(lastScopeCapture,scopeCapacitorId,rcTimeIndex):'')+
    (bomOpen?renderBomPanel(createBom(project)):'')+
-   (schematicOpen?renderSchematicPanel(createSchematic(project),schematicZoom):'')+'<div class="canvas-meta">2D · 电路工作台 · '+project.parts.length+' 个元件 · '+project.wires.length+' 根导线 · '+(project.notes?.length??0)+' 条注释 · '+(project.insertions?.length??0)+' 处插孔接触</div><div class="bottom"><span>'+(notePlacement?'添加注释：点击画布放置，Esc 取消':endpointDrag?'正在重接导线：拖动端点到目标引脚':wiring?'正在接线：'+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 松开空白仍保留草稿 · 点击空白加途径点 · Esc 取消':isRunning?(bottomReading??'仿真不可用'):connectionNotice?escape(connectionNotice):selectedIds.size>1?'已选择 '+selectedIds.size+' 个元件 · 拖动整体移动':'设计模式 · 从引脚拖线到另一引脚 · Shift 多选 · 空格或中键平移画布')+'</span>'+(circuitNetFocus?'<button type="button" class="net-inspection-clear" data-action="clear-net-inspection" aria-label="清除电气网络高亮">'+escape(circuitNetFocus.id)+' · '+circuitNetFocus.wireIds.size+' 根导线 · 清除高亮</button>':'')+(wiring?'<button data-action="wire-direction" aria-label="切换接线走线方向">↳ '+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 点击切换</button><button data-action="cancel-wire">取消接线</button>':'')+'<button data-action="zoom-out">−</button><output id="canvas-zoom" aria-label="电路画布缩放比例">'+Math.round(zoom*100)+'%</output><button data-action="zoom-in">＋</button><button data-action="fit" title="F · 缩放到全部元件">适应</button></div>':workspaceView==='schematic'?renderSchematicWorkspace(createSchematic(project),schematicZoom,isRunning):renderBomWorkspace(createBom(project)))+'</section><aside class="inspector">'+(workspaceView==='circuit'?side():renderReadonlyInspector(workspaceView)+(workspaceView==='schematic'?renderSchematicWireEditor(project,isRunning)+'<section id="schematic-properties" class="schematic-properties"></section><section id="schematic-layout"></section>':''))+'</aside></div><footer><span>独立开源教学项目 · DC/RC 与受限 Arduino D13 接线预览，非 AVR 仿真</span><span>v0.4.0-alpha.10 · TypeScript + Vite</span></footer><input id="file" type="file" accept=".json" hidden/>'
+   (schematicOpen?renderSchematicPanel(createSchematic(project),schematicZoom):'')+'<div class="canvas-meta">2D · 电路工作台 · '+project.parts.length+' 个元件 · '+project.wires.length+' 根导线 · '+(project.notes?.length??0)+' 条注释 · '+(project.insertions?.length??0)+' 处插孔接触</div><div class="bottom"><span>'+(notePlacement?'添加注释：点击画布放置，Esc 取消':endpointDrag?'正在重接导线：拖动端点到目标引脚':wiring?'正在接线：'+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 松开空白仍保留草稿 · 点击空白加途径点 · Esc 取消':isRunning?(bottomReading??'仿真不可用'):connectionNotice?escape(connectionNotice):selectedIds.size>1?'已选择 '+selectedIds.size+' 个元件 · 拖动整体移动':'设计模式 · 从引脚拖线到另一引脚 · Shift 多选 · 空格或中键平移画布')+'</span>'+(circuitNetFocus?'<button type="button" class="net-inspection-clear" data-action="clear-net-inspection" aria-label="清除电气网络高亮">'+escape(circuitNetFocus.id)+' · '+circuitNetFocus.wireIds.size+' 根导线 · 清除高亮</button>':'')+(wiring?'<button data-action="wire-direction" aria-label="切换接线走线方向">↳ '+(wiringDirection==='horizontal'?'横向优先':'纵向优先')+' · 点击切换</button><button data-action="cancel-wire">取消接线</button>':'')+'<button data-action="zoom-out">−</button><output id="canvas-zoom" aria-label="电路画布缩放比例">'+Math.round(zoom*100)+'%</output><button data-action="zoom-in">＋</button><button data-action="fit" title="F · 缩放到全部元件">适应</button></div>':workspaceView==='schematic'?renderSchematicWorkspace(createSchematic(project),schematicZoom,isRunning):renderBomWorkspace(createBom(project)))+'</section><aside class="inspector">'+(workspaceView==='circuit'?side():renderReadonlyInspector(workspaceView)+(workspaceView==='schematic'?renderSchematicWireEditor(project,isRunning)+'<section id="schematic-properties" class="schematic-properties"></section><section id="schematic-layout"></section><section id="schematic-shared-approach"></section>':''))+'</aside></div><footer><span>独立开源教学项目 · DC/RC 与受限 Arduino D13 接线预览，非 AVR 仿真</span><span>v0.4.0-alpha.10 · TypeScript + Vite</span></footer><input id="file" type="file" accept=".json" hidden/>'
  endEditorPhase('markup-and-dom',markupStart);
  syncWireViewport();
  positionQuickProperties();
@@ -1739,6 +1776,7 @@ function handleClick(e:CanvasClick){
  case 'schematic-layout-toggle':editSchematicLayout(false);break;
  case 'schematic-layout-move':editSchematicLayout(true);break;
  case 'schematic-bend-apply':applySchematicBend(false);break;
+ case 'schematic-shared-move':applySharedSchematicApproach();break;
  case 'schematic-bend-reset':applySchematicBend(true);break;
  case 'schematic-approach-reset':applySchematicBend(false,false,true);break;
  case 'schematic-bend-via':applySchematicBend(false,true);break;

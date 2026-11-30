@@ -404,3 +404,41 @@ test('automatic label approach is fixed without a fabricated detour and reset re
  assert.equal(editSchematicApproach(next,loaded,'b1','positive',451),null);
  assert.deepEqual(editSchematicApproach(next,loaded,'b1','positive',null),manual);
 });
+
+
+test('shared final lane requires actual overlapping vertical legs and rejects non-final overlap',async()=>{
+ const {sharedSchematicApproachLanes:g}=await import('../.test-dist/core/schematic-shared-approach.js');
+ const path=(id,y,x=900,netId='N1')=>({netId,componentId:id,pinId:'p',points:[{x:100,y},{x:120,y},{x,y},{x,y:118},{x:950,y:118}]});
+ const a=path('a',250),b=path('b',320),c=path('c',75),d=path('d',350,880);
+ assert.deepEqual(g([a,b,c,d],'N1'),[{x:900,members:[a,b,c]}]);
+ assert.deepEqual(g([a,c,d],'N1'),[]);
+ assert.deepEqual(g([a,path('b',320,900,'N2')],'N1'),[]);
+ const blocker={...d,points:[{x:700,y:200},{x:900,y:200},{x:900,y:220},{x:920,y:220},{x:920,y:118},{x:950,y:118}]};
+ assert.deepEqual(g([a,b,blocker],'N1'),[]);
+ assert.deepEqual(g([a,b],'bad'),[]);
+});
+
+test('shared approach moves actual overlapping terminal routes atomically and preserves connectivity',async()=>{
+ const {sharedSchematicApproachLanes,moveSharedSchematicApproach}=await import('../.test-dist/core/schematic-shared-approach.js');
+ const {manual}=fixture();
+ manual.parts[0].schematicPosition={x:38,y:300};
+ manual.parts[1].schematicPosition={x:500,y:93};
+ const d=createSchematic(manual),before=structuredClone(manual),routing=routeManualSchematic(d);
+ const net=d.components.find(c=>c.id==='b1').terminals.find(t=>t.pinId==='positive').netId;
+ const group=sharedSchematicApproachLanes(routing.paths,net)[0];
+ assert.ok(group);assert.equal(group.members.length,2);
+ assert.equal(moveSharedSchematicApproach(manual,d,net,group.x,group.x),manual);
+ const next=moveSharedSchematicApproach(manual,d,net,group.x,group.x-20);
+ assert.ok(next);assert.ok(validProject(next));assert.deepEqual(next.wires,manual.wires);
+ assert.deepEqual(next.parts.map(({schematicBends,...p})=>p),manual.parts);
+ assert.deepEqual(manual,before);
+ const updated=routeManualSchematic(createSchematic(JSON.parse(JSON.stringify(next))));
+ for(const member of group.members){
+  const path=updated.paths.find(p=>p.componentId===member.componentId&&p.pinId===member.pinId);
+  assert.ok(path);assert.deepEqual(path.points.slice(0,-3),member.points.slice(0,-3));
+  assert.equal(path.points.at(-2).x,group.x-20);assert.deepEqual(path.points.at(-1),member.points.at(-1));
+ }
+ assert.equal(moveSharedSchematicApproach(manual,d,net,group.x,1),null);
+ assert.equal(moveSharedSchematicApproach(manual,d,net,group.x,100000),null);
+ assert.equal(moveSharedSchematicApproach(manual,d,'bad',group.x,group.x-20),null);
+});

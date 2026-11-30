@@ -691,3 +691,41 @@ test('automatic label approach can move directly and reset without a prior corne
  await page.locator('[data-action="schematic-approach-reset"]').click();expect(await saved()).toEqual(before);
  await expect(committed).toHaveAttribute('d',original!);
 });
+
+
+test('shared net approach inspector moves two terminal routes as one undoable edit',async({page})=>{
+ await page.setViewportSize({width:1800,height:1200});
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:500,y:93};
+  localStorage.removeItem('circuits:workspaces:v1');
+  localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await saved();
+ await page.locator('#tab-schematic').click();
+ const focus=page.locator('#schematic-net-focus');
+ const net=await focus.locator('option:not([value=""])').first().getAttribute('value');
+ expect(net).toBeTruthy();await focus.selectOption(net!);
+ const lane=page.locator('#schematic-shared-lane'),x=page.locator('#schematic-shared-x');
+ const move=page.locator('[data-action="schematic-shared-move"]');
+ await expect(lane.locator('option')).toHaveCount(1);
+ await expect(lane.locator('option')).toContainText('2 个引脚');
+ const original=Number(await lane.inputValue());
+ await x.fill('1');await move.click();
+ await expect(page.locator('#schematic-shared-status')).toContainText('未修改工程');
+ expect(await saved()).toEqual(before);
+ await x.fill(String(original-20));await move.click();
+ await expect(page.locator('#schematic-shared-status')).toContainText('已平移共享通道');
+ const after=await saved();
+ expect(after.wires).toEqual(before.wires);
+ expect(after.parts.map((p:any)=>p.schematicBends?.[0]?.approachX)).toEqual([original-20,original-20]);
+ await page.locator('[data-action="run"]').click();await expect(move).toBeDisabled();
+ await page.locator('[data-action="run"]').click();
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();expect(await saved()).toEqual(after);
+});
