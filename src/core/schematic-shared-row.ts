@@ -1,0 +1,90 @@
+import type { Project } from '../model.js';
+import type { SchematicDiagram } from './schematic.js';
+import { manualSchematic } from './schematic-layout.js';
+import { routeManualSchematic,type ManualPath } from './schematic-manual-routing.js';
+
+type Point={x:number;y:number};
+type Bend=NonNullable<Project['parts'][number]['schematicBends']>[number];
+type Row={y:number;members:ManualPath[]};
+const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y;
+const equal=(a:readonly Point[],b:readonly Point[])=>a.length===b.length&&a.every((p,i)=>same(p,b[i]));
+const horizontalOverlap=(a:Point,b:Point,c:Point,d:Point)=>a.y===b.y&&c.y===d.y&&a.y===c.y&&
+ Math.max(Math.min(a.x,b.x),Math.min(c.x,d.x))<Math.min(Math.max(a.x,b.x),Math.max(c.x,d.x));
+
+/** Only a tail with an actual preceding vertical detour can move its row
+ * without adding or removing turns. The final label approach stays fixed. */
+function tail(path:ManualPath){
+ if(path.points.length<6)return null;
+ const [prev,origin,lane,end,label]=path.points.slice(-5);
+ if(prev.x!==origin.x||prev.y===origin.y||origin.y!==lane.y||origin.x>=lane.x||
+    lane.x!==end.x||lane.y===end.y||end.y!==label.y||end.x>=label.x)return null;
+ return {prev,origin,lane,end,label};
+}
+
+/** Require a common positive-length shared span, not just equal net/row.
+ * Refuse any non-tail horizontal overlap, even from another network. */
+export function sharedSchematicHorizontalRows(paths:readonly ManualPath[],netId:string):Row[]{
+ const byY=new Map<number,ManualPath[]>();
+ for(const path of paths){
+  const t=path.netId===netId?tail(path):null;
+  if(!t)continue;
+  const members=byY.get(t.origin.y)??[];
+  members.push(path);byY.set(t.origin.y,members);
+ }
+ const rows:Row[]=[];
+ for(const [y,members] of byY){
+  if(members.length<2)continue;
+  const tails=members.map(p=>tail(p)!);
+  if(Math.max(...tails.map(t=>t.origin.x))>=Math.min(...tails.map(t=>t.lane.x)))continue;
+  if(paths.some(p=>p.points.slice(1).some((b,i)=>
+   !(members.includes(p)&&i===p.points.length-4)&&tails.some(t=>horizontalOverlap(p.points[i],b,t.origin,t.lane)))))continue;
+  rows.push({y,members});
+ }
+ return rows.sort((a,b)=>a.y-b.y);
+}
+
+/** One immutable visual transaction. Every participating tail changes Y,
+ * all other authored points, approach X, and real endpoints remain fixed. */
+export function moveSharedSchematicHorizontalRow(project:Project,diagram:SchematicDiagram,netId:string,oldY:number,newY:number):Project|null{
+ if(!diagram.manualLayout||!Number.isInteger(newY)||newY<89||newY>20500||newY>diagram.height-8)return null;
+ const before=routeManualSchematic(diagram);
+ const group=sharedSchematicHorizontalRows(before.paths,netId).find(r=>r.y===oldY);
+ if(!group)return null;
+ if(newY===oldY)return project;
+ const changes=new Map<string,Map<string,Bend>>();
+ const expected=new Map<ManualPath,Point[]>();
+ for(const path of group.members){
+  const t=tail(path)!;
+  const component=diagram.components.find(c=>c.id===path.componentId);
+  const terminal=component?.terminals.find(p=>p.pinId===path.pinId&&p.netId===netId);
+  const part=project.parts.find(p=>p.id===path.componentId&&p.kind!=='breadboard');
+  if(!component||!terminal||!part||newY===t.prev.y||newY===t.end.y)return null;
+  const old=part.schematicBends?.find(b=>b.pinId===path.pinId);
+  let bend:Bend;
+  if(old){
+   const last=old.via?.at(-1)??old;
+   if(!same(last,t.origin)||(!old.via?.length&&newY===terminal.y))return null;
+   bend=old.via?.length?{...old,via:old.via.map((p,i)=>i===old.via!.length-1?{...p,y:newY}:p),approachX:t.lane.x}:
+    {...old,y:newY,approachX:t.lane.x};
+  }else{
+   if(path.points.length!==6||!same(path.points[0],terminal)||t.prev.x!==component.x+component.width+8||t.prev.y!==terminal.y||newY===terminal.y)return null;
+   bend={pinId:path.pinId,x:t.origin.x,y:newY,approachX:t.lane.x};
+  }
+  const edits=changes.get(part.id)??new Map<string,Bend>();
+  edits.set(path.pinId,bend);changes.set(part.id,edits);
+  expected.set(path,[...path.points.slice(0,-4),{x:t.origin.x,y:newY},{x:t.lane.x,y:newY},t.end,t.label]);
+ }
+ const next:Project={...project,parts:project.parts.map(p=>{
+  const edits=changes.get(p.id);
+  return edits?{...p,schematicBends:[...(p.schematicBends??[]).filter(b=>!edits.has(b.pinId)),...edits.values()]}:p;
+ })};
+ const after=routeManualSchematic(manualSchematic(next,diagram));
+ if(after.unroutedNetIds.some(n=>!before.unroutedNetIds.includes(n))||after.paths.length!==before.paths.length)return null;
+ for(const path of before.paths){
+  const updated=after.paths.find(p=>p.netId===path.netId&&p.componentId===path.componentId&&p.pinId===path.pinId);
+  if(!updated||!equal(updated.points,expected.get(path)??path.points))return null;
+ }
+ const moved=sharedSchematicHorizontalRows(after.paths,netId).find(r=>r.y===newY);
+ if(!moved||moved.members.length!==group.members.length||moved.members.some(p=>!group.members.some(q=>p.componentId===q.componentId&&p.pinId===q.pinId)))return null;
+ return next;
+}

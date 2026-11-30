@@ -857,3 +857,40 @@ test('shared T junction drags the entire lane with preview, cancellation and one
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
  await page.reload();expect(await saved()).toEqual(after);
 });
+
+
+test('shared horizontal row numeric editor commits once and preserves physical wires',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:38,y:500};
+  p.parts.push({...p.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}});
+  const pin=(id:string)=>[p.wires[0].from,p.wires[0].to].find(e=>e.componentId===id).pinId;
+  p.parts[0].schematicBends=[{pinId:pin('b1'),x:451,y:450,approachX:912}];
+  p.parts[1].schematicBends=[{pinId:pin('r1'),x:475,y:450,approachX:912}];
+  localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await saved();
+ await page.locator('#tab-schematic').click();
+ const focus=page.locator('#schematic-net-focus');
+ const net=await focus.locator('option:not([value=""])').first().getAttribute('value');
+ expect(net).toBeTruthy();await focus.selectOption(net!);
+ const row=page.locator('#schematic-shared-row'),y=page.locator('#schematic-shared-y');
+ const move=page.locator('[data-action="schematic-shared-row-move"]');
+ const status=page.locator('#schematic-shared-row-status');
+ await expect(row.locator('option')).toHaveCount(1);await expect(row).toHaveValue('450');
+ await y.fill('1');await move.click();await expect(status).toContainText('未修改工程');expect(await saved()).toEqual(before);
+ await y.fill('450');await move.click();await expect(status).toContainText('没有需要保存');expect(await saved()).toEqual(before);
+ await y.fill('460');await move.click();await expect(status).toContainText('已平移共享水平通道');
+ const after=await saved();expect(after.wires).toEqual(before.wires);expect(after.parts[2]).toEqual(before.parts[2]);
+ expect(after.parts.slice(0,2).map((p:any)=>p.schematicBends[0].y)).toEqual([460,460]);
+ await expect(row).toHaveValue('460');
+ await page.locator('[data-action="run"]').click();await expect(move).toBeDisabled();
+ await page.locator('[data-action="run"]').click();
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();expect(await saved()).toEqual(after);
+});

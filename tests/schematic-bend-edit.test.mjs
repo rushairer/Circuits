@@ -500,3 +500,55 @@ test('real routed shared junction follows the atomic lane edit',async()=>{
  assert.ok(moved);assert.ok(validProject(moved));assert.deepEqual(moved.wires,manual.wires);
  assert.ok(routeManualSchematic(createSchematic(moved)).junctions.some(j=>j.netId===net&&j.x===892&&j.y===362));
 });
+
+
+test('shared horizontal rows require a common real tail and reject non-tail overlaps',async()=>{
+ const {sharedSchematicHorizontalRows:g}=await import('../.test-dist/core/schematic-shared-row.js');
+ const p=(id,x,y=450,netId='N1',lane=912)=>({componentId:id,pinId:'p',netId,points:[{x:x-15,y:360},{x,y:360},{x,y},{x:lane,y},{x:lane,y:118},{x:920,y:118}]});
+ const first=p('a',451),second=p('b',475),other=p('c',480,450,'N2');
+ assert.deepEqual(g([first,second],'N1'),[{y:450,members:[first,second]}]);
+ assert.deepEqual(g([first],'N1'),[]);
+ assert.deepEqual(g([first,p('b',475,460)],'N1'),[]);
+ assert.deepEqual(g([first,other],'N1'),[]);
+ assert.deepEqual(g([first,second,other],'N1'),[]);
+ assert.deepEqual(g([first,second],'bad'),[]);
+ assert.deepEqual(g([first,p('b',915,450,'N1',918)],'N1'),[]);
+ assert.deepEqual(g([first,{...second,points:second.points.slice(1)}],'N1'),[]);
+ assert.deepEqual(g([first,second,p('c',500,460)],'N1'),[{y:450,members:[first,second]}]);
+});
+
+test('shared horizontal tail edit moves both authored rows atomically and preserves all other geometry',async()=>{
+ const {sharedSchematicHorizontalRows,moveSharedSchematicHorizontalRow}=await import('../.test-dist/core/schematic-shared-row.js');
+ const {manual}=fixture();
+ manual.parts[0].schematicPosition={x:38,y:300};
+ manual.parts[1].schematicPosition={x:38,y:500};
+ manual.parts.push({...manual.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}});
+ let d=createSchematic(manual);
+ const net=d.components.find(c=>c.id==='b1').terminals.find(t=>t.pinId==='positive').netId;
+ const other=d.components.find(c=>c.id==='r1').terminals.find(t=>t.netId===net);
+ assert.ok(other);
+ manual.parts[0].schematicBends=[{pinId:'positive',x:451,y:450,approachX:912}];
+ manual.parts[1].schematicBends=[{pinId:other.pinId,x:475,y:450,approachX:912}];
+ d=createSchematic(manual);
+ const before=structuredClone(manual),routing=routeManualSchematic(d);
+ assert.ok(validProject(manual));assert.deepEqual(routing.unroutedNetIds,[]);
+ const group=sharedSchematicHorizontalRows(routing.paths,net)[0];
+ assert.ok(group);assert.equal(group.y,450);assert.equal(group.members.length,2);
+ assert.equal(moveSharedSchematicHorizontalRow(manual,d,net,450,450),manual);
+ assert.equal(moveSharedSchematicHorizontalRow(manual,d,net,450,1),null);
+ assert.equal(moveSharedSchematicHorizontalRow(manual,d,net,450,362),null);
+ assert.equal(moveSharedSchematicHorizontalRow(manual,d,'bad',450,460),null);
+ const next=moveSharedSchematicHorizontalRow(manual,d,net,450,460);
+ assert.ok(next);assert.ok(validProject(next));
+ assert.deepEqual(next.wires,manual.wires);assert.deepEqual(next.parts[2],manual.parts[2]);
+ assert.deepEqual(next.parts.slice(0,2).map(p=>p.schematicBends[0]),manual.parts.slice(0,2).map(p=>({...p.schematicBends[0],y:460})));
+ assert.deepEqual(manual,before);
+ const loaded=routeManualSchematic(createSchematic(JSON.parse(JSON.stringify(next))));
+ assert.deepEqual(loaded.unroutedNetIds,[]);
+ const moved=sharedSchematicHorizontalRows(loaded.paths,net)[0];assert.ok(moved);assert.equal(moved.y,460);
+ for(const member of group.members){
+  const path=moved.members.find(p=>p.componentId===member.componentId&&p.pinId===member.pinId);
+  assert.ok(path);
+  assert.deepEqual(path.points,[...member.points.slice(0,-4),{...member.points.at(-4),y:460},{...member.points.at(-3),y:460},...member.points.slice(-2)]);
+ }
+});
