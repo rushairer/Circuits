@@ -1120,7 +1120,7 @@ function syncSharedSchematicApproach(focus:string){
    '<button type="button" data-action="schematic-shared-move">平移共享通道</button></fieldset>':'<p>当前网络没有可安全联动的末端通道。</p>')+
   '<p id="schematic-shared-status" role="status"></p></div>'+
   '<div class="field"><p>'+rows.length+' 条可联动的水平通道（有垂直折线的末端）</p>'+
-  (rows.length?'<p>拖动原理图中的共享水平长条手柄，或输入新 Y 坐标，一次上下移动所有共享水平线段，保留其他折点和末端垂直通道位置。</p>'+
+  (rows.length?'<p>拖动原理图中的共享水平长条手柄或带圆环的 T 形连接节点（仅上下移动），或输入新 Y 坐标，一次上下移动所有共享水平线段，保留其他折点和末端垂直通道位置。</p>'+
    '<fieldset '+(locked?'disabled':'')+'><label for="schematic-shared-row">当前水平通道</label><select id="schematic-shared-row">'+
    rows.map(r=>'<option value="'+r.y+'">Y '+r.y+' · '+r.members.length+' 个引脚</option>').join('')+
    '</select><label for="schematic-shared-y">新 Y 坐标</label><input id="schematic-shared-y" type="number" step="1" min="89" max="20500"/>'+

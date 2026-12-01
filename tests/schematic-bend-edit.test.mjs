@@ -568,3 +568,22 @@ test('shared horizontal grip stays on common tail and avoids nearby strokes and 
  assert.equal(grip(g(short,'N1')[0],short,[]),null);
  assert.equal(grip({...row,members:[paths[0]]},paths,[]),null);
 });
+
+test('horizontal T junction replaces only its own exact final-corner control',async()=>{
+ const {sharedSchematicHorizontalJunctionGrips:g}=await import('../.test-dist/core/schematic-shared-row.js');
+ const p=(id,x,start=360,netId='N1')=>({componentId:id,pinId:'p',netId,points:[{x:x-15,y:start},{x,y:start},{x,y:450},{x:912,y:450},{x:912,y:118},{x:920,y:118}]});
+ const a=p('a',451),b=p('b',475,562),row={y:450,members:[a,b]},j={x:475,y:450,netId:'N1'},corner={x:475,y:450};
+ const run=(paths=[a,b],js=[j],blocked=[],replaceable=[])=>g(row,paths,js,blocked,replaceable);
+ assert.deepEqual(run(),[{x:475,y:450}]);
+ assert.deepEqual(run([a,b],[]),[]);
+ assert.deepEqual(run([a,b],[{...j,netId:'N2'}]),[]);
+ assert.deepEqual(run([a,b],[{...j,x:451}]),[]);
+ assert.deepEqual(run([a,b],[{...j,x:600}]),[]);
+ assert.deepEqual(run([a,b],[j],[corner]),[]);
+ assert.deepEqual(run([a,b],[j],[corner],[corner]),[{x:475,y:450}]);
+ assert.deepEqual(run([a,b],[j],[{...corner}],[corner]),[]);
+ assert.deepEqual(run([a,b],[j],[corner,{x:480,y:453}],[corner]),[]);
+ assert.deepEqual(run([a,b],[j,{...j,x:480}]),[]);
+ assert.deepEqual(run([a,b,{...p('c',475),netId:'N2',points:[{x:475,y:420},{x:475,y:480}]}]),[]);
+ const c=p('c',475,360);assert.deepEqual(g({y:450,members:[a,b,c]},[a,b,c],[j],[]),[]);
+});

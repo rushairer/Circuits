@@ -65,6 +65,33 @@ export function sharedSchematicHorizontalGrip(row:Row,paths:readonly ManualPath[
  return null;
 }
 
+/** Real horizontal T nodes may move with the entire shared row. Only the
+ * participating tail and its immediately preceding vertical leg may touch
+ * the control. Replaceable points are the exact stored final-corner objects. */
+export function sharedSchematicHorizontalJunctionGrips(row:Row,paths:readonly ManualPath[],junctions:readonly (Point&{netId:string})[],blocked:readonly Point[],replaceable:readonly Point[]=[]):Point[]{
+ const net=row.members[0]?.netId;
+ if(!net||row.members.length<2||row.members.some(p=>p.netId!==net||tail(p)?.origin.y!==row.y))return [];
+ const near=(a:Point,b:Point)=>Math.abs(a.x-b.x)<14&&Math.abs(a.y-b.y)<14;
+ const result:Point[]=[];
+ for(const j of junctions){
+  if(j.netId!==net||j.y!==row.y||junctions.some(p=>p!==j&&near(p,j))||result.some(p=>near(p,j))||
+     blocked.some(p=>near(p,j)&&!(same(p,j)&&replaceable.includes(p))))continue;
+  let left=false,right=false,up=false,down=false,unsafe=false;
+  for(const path of paths)for(let i=0;i<path.points.length-1;i++){
+   const a=path.points[i],b=path.points[i+1];
+   if(j.x<Math.min(a.x,b.x)-14||j.x>Math.max(a.x,b.x)+14||
+      j.y<Math.min(a.y,b.y)-14||j.y>Math.max(a.y,b.y)+14)continue;
+   if(row.members.includes(path)&&i===path.points.length-4&&a.y===j.y&&b.y===j.y&&a.x<=j.x&&b.x>=j.x){
+    left ||= a.x<j.x;right ||= b.x>j.x;
+   }else if(row.members.includes(path)&&i===path.points.length-5&&same(b,j)&&a.x===j.x){
+    up ||= a.y<j.y;down ||= a.y>j.y;
+   }else unsafe=true;
+  }
+  if(!unsafe&&left&&right&&up!==down)result.push({x:j.x,y:j.y});
+ }
+ return result;
+}
+
 /** One immutable visual transaction. Every participating tail changes Y,
  * all other authored points, approach X, and real endpoints remain fixed. */
 export function moveSharedSchematicHorizontalRow(project:Project,diagram:SchematicDiagram,netId:string,oldY:number,newY:number):Project|null{

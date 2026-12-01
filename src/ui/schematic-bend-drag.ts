@@ -1,7 +1,7 @@
 import type { SchematicDiagram } from '../core/schematic.js';
 import { schematicBendDragOrigin } from '../core/schematic-bend-edit.js';
 import { sharedSchematicApproachLanes,sharedSchematicApproachGrip,sharedSchematicJunctionGrips } from '../core/schematic-shared-approach.js';
-import { sharedSchematicHorizontalRows,sharedSchematicHorizontalGrip } from '../core/schematic-shared-row.js';
+import { sharedSchematicHorizontalRows,sharedSchematicHorizontalGrip,sharedSchematicHorizontalJunctionGrips } from '../core/schematic-shared-row.js';
 import { routeManualSchematic } from '../core/schematic-manual-routing.js';
 import { schematicAutomaticGrip,schematicAutomaticEntryGrip,schematicAutomaticApproachGrip } from '../core/schematic-automatic-grip.js';
 import { schematicSegmentGrips,constrainSchematicSegmentPoint,type SegmentAxis } from '../core/schematic-segment-grips.js';
@@ -119,6 +119,35 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
    title.textContent='上下平移共享水平通道 · '+row.members.length+' 个引脚';
    node.append(title);layer.prepend(node);blocked.push(center);controls.push(center);
   }
+  // Network focus gives a true shared-row junction precedence over its
+  // own stored final corner, not over unrelated handles or crossings.
+  for(const row of sharedSchematicHorizontalRows(routing.paths,selectedNet)){
+   const replaceable=row.members.flatMap(path=>{
+    const bend=diagram.components.find(c=>c.id===path.componentId)?.terminals.find(t=>t.pinId===path.pinId)?.manualBend;
+    if(!bend)return [];
+    const last=bend.via?.at(-1)??bend,origin=path.points.at(-4)!;
+    return last.x===origin.x&&last.y===origin.y?[{point:last,path,index:bend.via?.length??0}]:[];
+   });
+   for(const center of sharedSchematicHorizontalJunctionGrips(row,routing.paths,routing.junctions,controls,replaceable.map(p=>p.point))){
+    for(const entry of replaceable.filter(p=>p.point.x===center.x&&p.point.y===center.y)){
+     for(const handle of Array.from(layer.querySelectorAll('[data-bend-kind="stored"]'))){
+      if(handle.getAttribute('data-bend-part')===entry.path.componentId&&handle.getAttribute('data-bend-pin')===entry.path.pinId&&
+         handle.getAttribute('data-schematic-bend-index')===String(entry.index))handle.remove();
+     }
+    }
+    const node=document.createElementNS(ns,'rect');
+    node.setAttribute('class','sch-segment-handle sch-junction-handle');
+    node.setAttribute('data-segment-axis','horizontal');
+    node.setAttribute('data-segment-kind','shared-row-junction');
+    node.setAttribute('data-shared-net',selectedNet);
+    node.setAttribute('data-shared-y',String(row.y));
+    node.setAttribute('x',String(center.x-6));node.setAttribute('y',String(center.y-6));
+    node.setAttribute('width','12');node.setAttribute('height','12');node.setAttribute('rx','6');
+    const title=document.createElementNS(ns,'title');
+    title.textContent='上下拖动连接节点 · 联动共享水平通道，不改变电气连接';
+    node.append(title);layer.prepend(node);controls.push(center);blocked.push(center);
+   }
+  }
   // Only actual, unambiguous T junctions on a shared final lane can drag.
   // Unlike a terminal picker, this is a presentation-only lane control.
   for(const lane of sharedSchematicApproachLanes(routing.paths,selectedNet)){
@@ -171,7 +200,7 @@ export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:
    const axis=rawAxis==='horizontal'||rawAxis==='vertical'?rawAxis:null;
    if(handle.classList.contains('sch-segment-handle')&&!axis)return false;
    const index=Number(handle.getAttribute(axis?'data-segment-bend-index':'data-schematic-bend-index')??'-1');
-   const horizontal=handle.getAttribute('data-segment-kind')==='shared-row';
+   const horizontal=['shared-row','shared-row-junction'].includes(handle.getAttribute('data-segment-kind')??'');
    const shared=horizontal||['shared-approach','shared-junction'].includes(handle.getAttribute('data-segment-kind')??'');
    const start=local(svg,e),plan=shared?prepareShared?.(handle.getAttribute('data-shared-net')??'',Number(handle.getAttribute(horizontal?'data-shared-y':'data-shared-x')??NaN),horizontal):prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach',['automatic','automatic-entry'].includes(handle.getAttribute('data-segment-kind')??''),handle.getAttribute('data-segment-kind')==='automatic-entry');
    if(!start||!plan)return false;
