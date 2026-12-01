@@ -1060,3 +1060,73 @@ test('shared dual-axis junction numeric edit is atomic and reversible',async({pa
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
  await page.reload();expect(await saved()).toEqual(after);
 });
+
+test('shared dual-axis ring previews both axes, cancels and commits once',async({page})=>{
+ await page.setViewportSize({width:1800,height:1200});
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:38,y:500};
+  p.parts.push({...p.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}},
+   {...p.parts[1],id:'r3',x:700,y:600,schematicPosition:{x:38,y:700}});
+  p.wires.push({...p.wires[0],id:'w4',to:{componentId:'r3',pinId:'a'}});
+  p.parts[0].schematicBends=[{pinId:'positive',x:451,y:450,approachX:912}];
+  p.parts[1].schematicBends=[{pinId:'a',x:475,y:450,approachX:912}];
+  p.parts[3].schematicBends=[{pinId:'a',x:475,y:650,approachX:912}];
+  localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await saved();
+ await page.locator('#tab-schematic').click();
+ const focus=page.locator('#schematic-net-focus');
+ const net=await focus.locator('option:not([value=""])').first().getAttribute('value');
+ expect(net).toBeTruthy();await focus.selectOption(net!);
+ const svg=page.locator('.schematic-workspace .schematic-svg');
+ const ring=svg.locator('[data-segment-kind="shared-dual-junction"]');
+ await expect(ring).toHaveCount(1);
+ await expect(ring).toHaveAttribute('data-segment-axis','both');
+ await expect(ring).toHaveAttribute('data-shared-x','912');
+ await expect(ring).toHaveAttribute('data-shared-y','450');
+ await expect(svg.locator('[data-segment-kind="shared-junction"][data-shared-x="912"][y="444"]')).toHaveCount(0);
+ await page.locator('.schematic-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
+ const coords=(x:number,y:number)=>svg.evaluate((el,p)=>{
+  const q=new DOMPoint(p.x,p.y).matrixTransform((el as unknown as SVGSVGElement).getScreenCTM()!);
+  return {x:q.x,y:q.y};
+ },{x,y});
+ const start=await coords(912,450),end=await coords(892,460);
+ const drag=async(target:{x:number;y:number})=>{
+  expect(await page.evaluate(p=>document.elementFromPoint(p.x,p.y)?.getAttribute('data-segment-kind'),start)).toBe('shared-dual-junction');
+  await page.mouse.move(start.x,start.y);await page.mouse.down();
+  await page.mouse.move(target.x,target.y,{steps:6});
+ };
+ const preview=svg.locator('[data-bend-route-preview] [data-route-terminal]');
+ const committed=svg.locator('[data-manual-route-layer] [data-route-terminal]');
+ const original=await committed.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')));
+ await drag(await coords(402,460));
+ await expect(ring).toHaveAttribute('data-bend-preview','invalid');
+ await page.mouse.up();await expect(preview).toHaveCount(0);
+ expect(await saved()).toEqual(before);
+ await drag(end);await expect(ring).toHaveAttribute('data-bend-preview','valid');
+ await expect(ring).toHaveAttribute('transform','translate(-20 10)');
+ await expect(preview).toHaveCount(3);
+ const geometries=await preview.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')));
+ expect(geometries.every((d,i)=>d!==original[i])).toBe(true);
+ expect(await saved()).toEqual(before);
+ await page.keyboard.press('Escape');await page.mouse.up();
+ await expect(preview).toHaveCount(0);expect(await saved()).toEqual(before);
+ expect(await committed.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')))).toEqual(original);
+ await drag(end);await page.mouse.up();
+ const after=await saved();
+ expect(after.wires).toEqual(before.wires);expect(after.parts[2]).toEqual(before.parts[2]);
+ expect([0,1,3].map(i=>after.parts[i].schematicBends[0].approachX)).toEqual([892,892,892]);
+ expect([0,1,3].map(i=>after.parts[i].schematicBends[0].y)).toEqual([460,460,650]);
+ expect(await committed.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')))).toEqual(geometries);
+ await expect(page.locator('#schematic-dual-status')).toContainText('已移动双轴节点');
+ await page.locator('[data-action="run"]').click();await expect(ring).toHaveCount(0);
+ await page.locator('[data-action="run"]').click();
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();expect(await saved()).toEqual(after);
+});

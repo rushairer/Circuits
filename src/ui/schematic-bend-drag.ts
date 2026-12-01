@@ -2,6 +2,7 @@ import type { SchematicDiagram } from '../core/schematic.js';
 import { schematicBendDragOrigin } from '../core/schematic-bend-edit.js';
 import { sharedSchematicApproachLanes,sharedSchematicApproachGrip,sharedSchematicJunctionGrips } from '../core/schematic-shared-approach.js';
 import { sharedSchematicHorizontalRows,sharedSchematicHorizontalGrip,sharedSchematicHorizontalJunctionGrips } from '../core/schematic-shared-row.js';
+import { sharedSchematicDualJunctions } from '../core/schematic-shared-junction.js';
 import { routeManualSchematic } from '../core/schematic-manual-routing.js';
 import { schematicAutomaticGrip,schematicAutomaticEntryGrip,schematicAutomaticApproachGrip } from '../core/schematic-automatic-grip.js';
 import { schematicSegmentGrips,constrainSchematicSegmentPoint,type SegmentAxis } from '../core/schematic-segment-grips.js';
@@ -148,20 +149,24 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
     node.append(title);layer.prepend(node);controls.push(center);blocked.push(center);
    }
   }
+  // Upgrade the existing ring in place when both axes have a safe representation.
+  const dualPoints=sharedSchematicDualJunctions(routing,selectedNet).map(j=>j.point);
   // Only actual, unambiguous T junctions on a shared final lane can drag.
   // Unlike a terminal picker, this is a presentation-only lane control.
   for(const lane of sharedSchematicApproachLanes(routing.paths,selectedNet)){
    for(const center of sharedSchematicJunctionGrips(lane,routing.paths,routing.junctions,controls)){
     const node=document.createElementNS(ns,'rect');
     node.setAttribute('class','sch-segment-handle sch-junction-handle');
-    node.setAttribute('data-segment-axis','vertical');
-    node.setAttribute('data-segment-kind','shared-junction');
+    const dual=dualPoints.some(p=>p.x===center.x&&p.y===center.y);
+    node.setAttribute('data-segment-axis',dual?'both':'vertical');
+    node.setAttribute('data-segment-kind',dual?'shared-dual-junction':'shared-junction');
     node.setAttribute('data-shared-net',selectedNet);
     node.setAttribute('data-shared-x',String(lane.x));
+    if(dual)node.setAttribute('data-shared-y',String(center.y));
     node.setAttribute('x',String(center.x-6));node.setAttribute('y',String(center.y-6));
     node.setAttribute('width','12');node.setAttribute('height','12');node.setAttribute('rx','6');
     const title=document.createElementNS(ns,'title');
-    title.textContent='左右拖动连接节点 · 联动共享通道，不改变电气连接';
+    title.textContent=dual?'双轴拖动连接节点 · 联动共享水平与垂直通道，不改变电气连接':'左右拖动连接节点 · 联动共享通道，不改变电气连接';
     node.append(title);layer.prepend(node);controls.push(center);
    }
   }
@@ -170,7 +175,7 @@ export function syncSchematicBendHandles(root:HTMLElement,diagram:SchematicDiagr
 }
 
 type Gesture={id:number;svg:SVGSVGElement;handle:SVGRectElement;start:Point;plan:Plan;axis:SegmentAxis|null;layer:SVGGElement|null;key:string|null;markup:string|null};
-export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number,approach?:boolean,automatic?:boolean,entry?:boolean)=>Plan|null,prepareShared?:(net:string,coordinate:number,horizontal?:boolean)=>Plan|null){
+export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:string,index:number,approach?:boolean,automatic?:boolean,entry?:boolean)=>Plan|null,prepareShared?:(net:string,coordinate:number,horizontal?:boolean,dualY?:number)=>Plan|null){
  let gesture:Gesture|null=null;
  const local=(svg:SVGSVGElement,e:Pointer):Point|null=>{
   const matrix=svg.getScreenCTM();if(!matrix)return null;
@@ -198,11 +203,12 @@ export function createSchematicBendDrag(root:HTMLElement,prepare:(id:string,pin:
    if(!handle||!svg||!root.contains(handle))return false;
    const rawAxis=handle.getAttribute('data-segment-axis');
    const axis=rawAxis==='horizontal'||rawAxis==='vertical'?rawAxis:null;
-   if(handle.classList.contains('sch-segment-handle')&&!axis)return false;
+   const dual=rawAxis==='both'&&handle.getAttribute('data-segment-kind')==='shared-dual-junction';
+   if(handle.classList.contains('sch-segment-handle')&&!axis&&!dual)return false;
    const index=Number(handle.getAttribute(axis?'data-segment-bend-index':'data-schematic-bend-index')??'-1');
    const horizontal=['shared-row','shared-row-junction'].includes(handle.getAttribute('data-segment-kind')??'');
-   const shared=horizontal||['shared-approach','shared-junction'].includes(handle.getAttribute('data-segment-kind')??'');
-   const start=local(svg,e),plan=shared?prepareShared?.(handle.getAttribute('data-shared-net')??'',Number(handle.getAttribute(horizontal?'data-shared-y':'data-shared-x')??NaN),horizontal):prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach',['automatic','automatic-entry'].includes(handle.getAttribute('data-segment-kind')??''),handle.getAttribute('data-segment-kind')==='automatic-entry');
+   const shared=dual||horizontal||['shared-approach','shared-junction'].includes(handle.getAttribute('data-segment-kind')??'');
+   const start=local(svg,e),plan=shared?prepareShared?.(handle.getAttribute('data-shared-net')??'',Number(handle.getAttribute(horizontal?'data-shared-y':'data-shared-x')??NaN),horizontal,dual?Number(handle.getAttribute('data-shared-y')??NaN):undefined):prepare(handle.getAttribute('data-bend-part')??'',handle.getAttribute('data-bend-pin')??'',index,handle.getAttribute('data-segment-kind')==='approach',['automatic','automatic-entry'].includes(handle.getAttribute('data-segment-kind')??''),handle.getAttribute('data-segment-kind')==='automatic-entry');
    if(!start||!plan)return false;
    cancel();gesture={id:e.pointerId,svg,handle,start,plan,axis,layer:null,key:null,markup:null};return true;
   },
