@@ -23,3 +23,10 @@ test('very short or event-free loops navigate by cycle boundaries without replay
  assert.equal(stepUnoTimeline(short,5000,-1),4999);
  assert.equal(stepUnoTimeline({...short,periodMs:3000},3000,1),6000);
 });
+
+test('setup timeline navigates one-time events and shifted loop boundaries',()=>{
+ const t={periodMs:3000,setupDurationMs:12000,setupEvents:[{offsetMs:5000}],setupSerial:[{offsetMs:9000}],d13ConfiguredAtMs:2000,serialStartedAtMs:4000,events:[{offsetMs:1000}],loopSerial:[]};
+ assert.equal(unoTimelineEnd(t),18000);
+ for(const [from,to] of [[0,2000],[2000,4000],[4000,5000],[5000,9000],[9000,12000],[12000,13000],[13000,15000],[15000,16000],[16000,18000]])assert.equal(stepUnoTimeline(t,from,1),to);
+ for(const [from,to] of [[18000,16000],[15000,13000],[12000,9000],[9000,5000],[5000,4000],[2000,0]])assert.equal(stepUnoTimeline(t,from,-1),to);
+});

@@ -219,3 +219,28 @@ test('for: global integer aliases never erase a loop initializer',()=>{
  assert.equal(r.periodMs,100);
  assert.equal(r.events.length,4);
 });
+
+test('setup runs once: delay, pin configuration, writes and serial retain absolute time',()=>{
+ const r=compileUnoPreview('void setup(){delay(5);pinMode(13,OUTPUT);digitalWrite(13,HIGH);Serial.begin(9600);Serial.print("boot");delay(7);Serial.println("!");digitalWrite(13,LOW);}'+
+ 'void loop(){delay(3);digitalWrite(13,HIGH);Serial.println("tick");delay(4);digitalWrite(13,LOW);delay(3);}');
+ assert.equal(r.ok,true,r.reason);
+ assert.equal(r.setupDurationMs,12);assert.equal(r.periodMs,10);
+ assert.equal(r.d13ConfiguredAtMs,5);assert.equal(r.serialStartedAtMs,5);
+ for(const [ms,stage,cycle,high,configured] of [[0,'setup',-1,false,false],[4,'setup',-1,false,false],[5,'setup',-1,true,true],[11,'setup',-1,true,true],[12,'loop',0,false,true],[14,'loop',0,false,true],[15,'loop',0,true,true],[19,'loop',0,false,true],[25,'loop',1,true,true]]){
+  const f=sampleUnoPreview(r,ms);
+  assert.deepEqual([f.stage,f.cycle,f.high,f.d13Configured],[stage,cycle,high,configured],String(ms));
+ }
+ assert.equal(sampleUnoSerial(r,4).emittedEvents,0);
+ assert.equal(sampleUnoSerial(r,5).pending,'boot');
+ assert.deepEqual(sampleUnoSerial(r,12).lines,[{timeMs:12,text:'boot!'}]);
+ assert.deepEqual(sampleUnoSerial(r,25).lines,[{timeMs:12,text:'boot!'},{timeMs:15,text:'tick'},{timeMs:25,text:'tick'}]);
+ assert.equal(sampleUnoSerial(r,25).emittedEvents,4);
+});
+test('setup delay respects existing static grammar and cumulative bounds',()=>{
+ const wrap=s=>'void setup(){pinMode(13,OUTPUT);'+s+'}void loop(){delay(1);}';
+ for(const s of ['delay(-1);','delay(1.5);','delay(60001);','delay(60000);delay(60000);delay(1);','delay(analogRead(A0));'])assert.equal(compileUnoPreview(wrap(s)).ok,false,s);
+ const r=compileUnoPreview(wrap('for(int i=0;i<2;i++){delay(60000);}'));
+ assert.equal(r.ok,true,r.reason);assert.equal(r.setupDurationMs,120000);
+ assert.equal(sampleUnoPreview(r,119999).stage,'setup');
+ assert.equal(sampleUnoPreview(r,120000).stage,'loop');
+});

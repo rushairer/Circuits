@@ -9,10 +9,12 @@ export interface UnoSerialEvent {offsetMs:number;text:string;newline:boolean}
 export type UnoPreviewResult =
  | {ok:true;periodMs:number;initialHigh:boolean;events:readonly UnoLevelEvent[];
     d13Configured:boolean;serialBaud:number|null;
+    setupDurationMs:number;setupEvents:readonly UnoLevelEvent[];
+    d13ConfiguredAtMs:number|null;serialStartedAtMs:number|null;
     setupSerial:readonly UnoSerialEvent[];loopSerial:readonly UnoSerialEvent[];
     statementCount:number}
  | {ok:false;reason:string};
-export interface UnoPreviewFrame {elapsedMs:number;phaseMs:number;cycle:number;high:boolean}
+export interface UnoPreviewFrame {elapsedMs:number;phaseMs:number;cycle:number;high:boolean;stage:'setup'|'loop';d13Configured:boolean}
 export interface UnoSerialLine {timeMs:number;text:string}
 export interface UnoSerialSnapshot {
  baudRate:number;lines:readonly UnoSerialLine[];pending:string;
@@ -203,14 +205,14 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
 
  const pin13=(value:string)=>value==='13'||aliases.get(value)===13;
  const pinArgs=(args:string)=>args.split(',').map(s=>s.trim());
- const printEvents=(items:readonly Operation[],setupMode:boolean)=>{
+ const printEvents=(items:readonly Operation[])=>{
    const entries:UnoSerialEvent[]=[];
    let count=0;
    for(const item of items){
      if(item.name==='Serial.print'||item.name==='Serial.println'){
        const value=serialLiteral(item.args);
        if(value===null)return null;
-       entries.push({offsetMs:setupMode?0:count,text:value,
+       entries.push({offsetMs:count,text:value,
          newline:item.name==='Serial.println'});
        if(entries.length>MAX_EVENTS_PER_SEGMENT)return null;
      }
@@ -219,16 +221,29 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
    return entries;
  };
  let configured=false,initialHigh=false,serialBaud:number|null=null;
+ let setupDurationMs=0,d13ConfiguredAtMs:number|null=null,serialStartedAtMs:number|null=null;
+ const setupEvents:UnoLevelEvent[]=[];
  for(const item of setup.items){
    const args=pinArgs(item.args);
-   if(item.name==='pinMode'&&args.length===2&&pin13(args[0])&&args[1]==='OUTPUT')configured=true;
+   if(item.name==='pinMode'&&args.length===2&&pin13(args[0])&&args[1]==='OUTPUT'){
+     configured=true;d13ConfiguredAtMs??=setupDurationMs;
+   }
    else if(item.name==='digitalWrite'&&args.length===2&&pin13(args[0])&&
-     (args[1]==='HIGH'||args[1]==='LOW')&&configured)initialHigh=args[1]==='HIGH';
+     (args[1]==='HIGH'||args[1]==='LOW')&&configured){
+     initialHigh=args[1]==='HIGH';setupEvents.push({offsetMs:setupDurationMs,high:initialHigh});
+   }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
+     const delay=Number(args[0]);
+     if(delay>MAX_DELAY_MS)return fail('单次 delay 不能超过 60000ms');
+     setupDurationMs+=delay;
+     if(setupDurationMs>MAX_CYCLE_MS)return fail('setup 总时长不能超过 120000ms');
+   }
    else if(item.name==='Serial.begin'&&/^\d{3,6}$/.test(item.args)&&
-     SERIAL_RATES.has(Number(item.args))&&serialBaud===null)serialBaud=Number(item.args);
+     SERIAL_RATES.has(Number(item.args))&&serialBaud===null){
+     serialBaud=Number(item.args);serialStartedAtMs=setupDurationMs;
+   }
    else if((item.name==='Serial.print'||item.name==='Serial.println')&&
      serialBaud!==null&&serialLiteral(item.args)!==null){}
-   else return fail('setup 仅支持 D13 的 pinMode/digitalWrite、Serial.begin 和字面量 Serial.print/println');
+   else return fail('setup 仅支持 D13 的 pinMode/digitalWrite、整数 delay、Serial.begin 和字面量 Serial.print/println');
  }
  if(!configured&&serialBaud===null)return fail('setup 必须配置 D13 OUTPUT，或先执行 Serial.begin');
  let offset=0;
@@ -249,7 +264,7 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  }
  if(offset<1)return fail('loop 需要正数 delay 才能构成有界循环');
  if(events.some(e=>e.offsetMs>=offset))return fail('最后一次 digitalWrite 后应有正数 delay，以定义周期终点');
- const setupSerial=printEvents(setup.items,true),loopSerial=printEvents(loop.items,false);
+ const setupSerial=printEvents(setup.items),loopSerial=printEvents(loop.items);
  if(!setupSerial||!loopSerial)return fail('串口每段最多输出 48 次，单条字面量最多 120 字符');
  if(loopSerial.some(e=>e.offsetMs>=offset))
    return fail('串口语句之后应有正数 delay，以确定重复输出时间');
@@ -260,6 +275,7 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  return {
    ok:true,periodMs:offset,initialHigh,events,
    d13Configured:configured,serialBaud,setupSerial,loopSerial,
+   setupDurationMs,setupEvents,d13ConfiguredAtMs,serialStartedAtMs,
    statementCount:setup.items.length+loop.items.length
  };
 }
@@ -267,13 +283,20 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
 /** D13 logic preview samples are read-only; no clock or runtime is started. */
 export function sampleUnoPreview(result:UnoPreviewResult,elapsedMs:number):UnoPreviewFrame|null {
  if(!result.ok||!Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>3600000)return null;
- const ms=Math.floor(elapsedMs),cycle=Math.floor(ms/result.periodMs),phaseMs=ms%result.periodMs;
+ const ms=Math.floor(elapsedMs);
+ const d13Configured=result.d13ConfiguredAtMs!==null&&ms>=result.d13ConfiguredAtMs;
+ if(ms<result.setupDurationMs){
+   let high=false;
+   for(const event of result.setupEvents){if(event.offsetMs>ms)break;high=event.high;}
+   return {elapsedMs:ms,phaseMs:ms,cycle:-1,high,stage:'setup',d13Configured};
+ }
+ const loopMs=ms-result.setupDurationMs,cycle=Math.floor(loopMs/result.periodMs),phaseMs=loopMs%result.periodMs;
  let high=cycle===0?result.initialHigh:(result.events.at(-1)?.high??result.initialHigh);
  for(const event of result.events){
    if(event.offsetMs>phaseMs)break;
    high=event.high;
  }
- return {elapsedMs:ms,phaseMs,cycle,high};
+ return {elapsedMs:ms,phaseMs,cycle,high,stage:'loop',d13Configured};
 }
 
 /** A bounded tail of deterministic print operations through the chosen time. */
@@ -283,22 +306,23 @@ export function sampleUnoSerial(result:UnoPreviewResult,elapsedMs:number):UnoSer
  type Timed={timeMs:number;text:string;newline:boolean};
  const reverse:Timed[]=[];
  const {cycle,phaseMs}=frame;
- const currentCount=result.loopSerial.filter(event=>event.offsetMs<=phaseMs).length;
- const emittedEvents=result.setupSerial.length+cycle*result.loopSerial.length+currentCount;
- if(result.loopSerial.length){
+ const setupEntries=result.setupSerial.filter(event=>event.offsetMs<=frame.elapsedMs);
+ const currentCount=frame.stage==='loop'?result.loopSerial.filter(event=>event.offsetMs<=phaseMs).length:0;
+ const emittedEvents=setupEntries.length+Math.max(0,cycle)*result.loopSerial.length+currentCount;
+ if(frame.stage==='loop'&&result.loopSerial.length){
    for(let c=cycle;c>=0&&reverse.length<MAX_EVENTS_DISPLAY;c--){
      for(let i=result.loopSerial.length-1;i>=0&&reverse.length<MAX_EVENTS_DISPLAY;i--){
        const item=result.loopSerial[i];
        if(c===cycle&&item.offsetMs>phaseMs)continue;
-       reverse.push({timeMs:c*result.periodMs+item.offsetMs,
+       reverse.push({timeMs:result.setupDurationMs+c*result.periodMs+item.offsetMs,
          text:item.text,newline:item.newline});
      }
    }
  }
  if(reverse.length<MAX_EVENTS_DISPLAY){
-   for(let i=result.setupSerial.length-1;i>=0&&reverse.length<MAX_EVENTS_DISPLAY;i--){
-     const item=result.setupSerial[i];
-     reverse.push({timeMs:0,text:item.text,newline:item.newline});
+   for(let i=setupEntries.length-1;i>=0&&reverse.length<MAX_EVENTS_DISPLAY;i--){
+     const item=setupEntries[i];
+     reverse.push({timeMs:item.offsetMs,text:item.text,newline:item.newline});
    }
  }
  const lines:UnoSerialLine[]=[];

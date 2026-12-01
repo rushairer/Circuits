@@ -1376,3 +1376,34 @@ test('Arduino preview navigates long periods and exact GPIO/serial event boundar
  await expect(page.locator('#uno-level')).toHaveText('LOW');
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+test('Arduino setup timing is one-time and updates phase, GPIO and serial when scrubbing',async({page})=>{
+ await page.goto('/');
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('#code').fill('void setup(){delay(5);pinMode(13,OUTPUT);digitalWrite(13,HIGH);Serial.begin(9600);Serial.println("boot");delay(7);digitalWrite(13,LOW);}'+
+ 'void loop(){delay(3);digitalWrite(13,HIGH);Serial.println("tick");delay(4);digitalWrite(13,LOW);delay(3);}');
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const exact=page.locator('#uno-time-exact'),next=page.locator('[data-action="uno-time-next"]'),prev=page.locator('[data-action="uno-time-prev"]');
+ await expect(page.locator('#uno-stage')).toHaveText('setup 初始化');
+ await expect(page.locator('#uno-level')).toHaveText('未配置');
+ await expect(page.locator('#uno-cycle')).toHaveText('—');
+ await expect(page.locator('#uno-serial-lines')).not.toContainText('boot');
+ await next.click();await expect(exact).toHaveValue('5');
+ await expect(page.locator('#uno-level')).toHaveText('HIGH');
+ await expect(page.locator('#uno-serial-lines')).toContainText('[5 ms] boot');
+ await next.click();await expect(exact).toHaveValue('12');
+ await expect(page.locator('#uno-stage')).toHaveText('loop 循环');
+ await expect(page.locator('#uno-cycle')).toHaveText('1');
+ await expect(page.locator('#uno-level')).toHaveText('LOW');
+ await next.click();await expect(exact).toHaveValue('15');
+ await expect(page.locator('#uno-serial-lines')).toContainText('[15 ms] tick');
+ await exact.fill('25');await exact.press('Tab');
+ await expect(page.locator('#uno-cycle')).toHaveText('2');
+ await expect(page.locator('#uno-serial-lines')).toHaveText('[5 ms] boot\n[15 ms] tick\n[25 ms] tick');
+ await prev.click();await expect(exact).toHaveValue('22');
+ await exact.fill('0');await exact.press('Tab');
+ await expect(page.locator('#uno-level')).toHaveText('未配置');
+ await expect(page.locator('#uno-serial-lines')).not.toContainText('boot');
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});

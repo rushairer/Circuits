@@ -306,17 +306,17 @@ function unoPreviewMarkup():string {
  const end=unoTimelineEnd(unoPreview);
  return '<section id="uno-preview" class="uno-preview-panel" role="status">'+
    '<strong>Arduino Uno · D13 / 串口受限时序预览</strong>'+
-   '<div class="uno-readouts"><span>引脚状态 <b id="uno-level" data-level="'+(!unoPreview.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW')+'">'+(!unoPreview.d13Configured?'未配置':frame.high?'HIGH':'LOW')+'</b></span>'+
+   '<div class="uno-readouts"><span>引脚状态 <b id="uno-level" data-level="'+(!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW')+'">'+(!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW')+'</b></span>'+
    '<span>时间 <b id="uno-preview-time">'+frame.elapsedMs+' ms</b></span>'+
-   '<span>第 <b id="uno-cycle">'+(frame.cycle+1)+'</b> 轮</span></div>'+
+   '<span id="uno-stage">'+(frame.stage==='setup'?'setup 初始化':'loop 循环')+'</span><span>第 <b id="uno-cycle">'+(frame.stage==='setup'?'—':frame.cycle+1)+'</b> 轮</span></div>'+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="D13 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
    '<input type="number" id="uno-time-exact" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'"/>'+
    '<button type="button" data-action="uno-time-prev">上一事件</button>'+
    '<button type="button" data-action="uno-time-next">下一事件</button>'+
-   '<small>按毫秒定位；事件按钮跳转至 GPIO 写入、串口输出或循环边界。</small>'+
-   '<small>循环周期 '+unoPreview.periodMs+'ms · '+unoPreview.statementCount+
+   '<small>按毫秒定位；事件按钮跳转至初始化、GPIO 写入、串口输出或循环边界。</small>'+
+   '<small>初始化 '+unoPreview.setupDurationMs+'ms · 循环周期 '+unoPreview.periodMs+'ms · '+unoPreview.statementCount+
      ' 条受支持语句。外接电路按电气连接计算，非完整 AVR/GPIO 硬件仿真。</small>'+
    (unoPreview.d13Configured?'<section id="gpio-external-status" class="gpio-external-status" aria-label="D13 外接 LED 仿真">'+gpioSummaryMarkup()+'</section>':'')+
    unoSerialMarkup()+'</section>';
@@ -325,9 +325,9 @@ function refreshUnoPreview(){
  if(!unoPreview?.ok)return;
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return;
- lastGpio=unoPreview.d13Configured?analyzeGpioD13(project,frame.high):null;
+ lastGpio=frame.d13Configured?analyzeGpioD13(project,frame.high):null;
  const label=app.querySelector<HTMLElement>('#uno-level');
- if(label){label.textContent=!unoPreview.d13Configured?'未配置':frame.high?'HIGH':'LOW';label.dataset.level=!unoPreview.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW';}
+ if(label){label.textContent=!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW';label.dataset.level=!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW';}
  const time=app.querySelector<HTMLElement>('#uno-preview-time');
  if(time)time.textContent=frame.elapsedMs+' ms';
  for(const id of ['#uno-time','#uno-time-exact']){
@@ -335,7 +335,9 @@ function refreshUnoPreview(){
    if(input)input.value=String(frame.elapsedMs);
  }
  const cycle=app.querySelector<HTMLElement>('#uno-cycle');
- if(cycle)cycle.textContent=String(frame.cycle+1);
+ if(cycle)cycle.textContent=frame.stage==='setup'?'—':String(frame.cycle+1);
+ const stage=app.querySelector<HTMLElement>('#uno-stage');
+ if(stage)stage.textContent=frame.stage==='setup'?'setup 初始化':'loop 循环';
  app.querySelectorAll<SVGCircleElement>('[data-uno-d13-led]').forEach(el=>
    el.setAttribute('fill',frame.high?'#ffca36':'#667f8b'));
  const serial=sampleUnoSerial(unoPreview,unoPreviewTimeMs);
@@ -354,9 +356,9 @@ function refreshUnoPreview(){
  });
  const inspector=app.querySelector<HTMLElement>('#gpio-led-inspector');
  const selected=selection&&lastGpio?.ok?lastGpio.leds[selection]:null;
- if(inspector&&selected)inspector.textContent=
+ if(inspector)inspector.textContent=selected?
    'D13 电流：'+selected.currentMilliAmps.toFixed(3)+'mA · '+
-   (selected.status==='overcurrent'?'过流':selected.lit?'点亮':'熄灭');
+   (selected.status==='overcurrent'?'过流':selected.lit?'点亮':'熄灭'):'D13 尚未配置或不可用';
 }
 function art(c:Part){
  const [w,h]=size[c.kind];
@@ -1475,7 +1477,7 @@ function renderImpl(){
  schematicComponentDrag.cancel();
  schematicBendDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
- lastGpio=gpioFrame&&unoPreview?.ok&&unoPreview.d13Configured?analyzeGpioD13(project,gpioFrame.high):null;
+ lastGpio=gpioFrame?.d13Configured?analyzeGpioD13(project,gpioFrame.high):null;
  lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project):null;
  const numberOfCapacitors=project.parts.filter(p=>p.kind==='capacitor').length;
  lastTransient=isRunning&&simulationMode==='rc'&&numberOfCapacitors<=1?analyzeRC(project):null;
