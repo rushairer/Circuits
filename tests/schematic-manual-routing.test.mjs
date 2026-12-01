@@ -50,7 +50,11 @@ test('real manual demo emits routed SVG or explicit complete-net fallback withou
   const count=d.components.flatMap(c=>c.terminals).filter(t=>t.netId===net.id).length;
   assert.equal(r.paths.filter(p=>p.netId===net.id).length,r.unroutedNetIds.includes(net.id)?0:count);
  }
- const moved=moveSchematicComponent(manual,d,'r1',{x:1000,y:600});
+ // The full Uno card now occupies the formerly vacant y=600 slot.
+ const snapshot=structuredClone(manual);
+ assert.equal(moveSchematicComponent(manual,d,'r1',{x:1000,y:600}),null);
+ assert.deepEqual(manual,snapshot);
+ const moved=moveSchematicComponent(manual,d,'r1',{x:1000,y:750});
  assert.ok(moved);
  assert.deepEqual(moved.wires,project.wires);
  assert.notEqual(schematicSvg(createSchematic(moved)),svg);

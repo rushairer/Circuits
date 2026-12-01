@@ -386,7 +386,7 @@ test('compact mixed-port labels retain bounded SVG viewports at browser zoom',as
  await page.goto('/');
  const name='很长的元件名称'.repeat(8);
  const parts=[{id:'uno',kind:'arduino',x:0,y:0,rotation:0,name},
-  ...Array.from({length:4},(_,i)=>({id:'r'+i,kind:'resistor',x:300,y:100*i,rotation:0,value:330}))];
+  ...Array.from({length:4},(_,i)=>({id:'r'+i,kind:'resistor',x:300,y:100*i,rotation:0,value:330,...(i===0?{name}:{})}))];
  const wires=Array.from({length:4},(_,i)=>({id:'w'+i,from:{componentId:'uno',pinId:'v5'},to:{componentId:'r'+i,pinId:'a'},color:'#35b65d'}));
  await page.locator('#file').setInputFiles({name:'compact-ports.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Compact ports',parts,wires,code:''}))});
  const before=await saved(page);
@@ -398,6 +398,9 @@ test('compact mixed-port labels retain bounded SVG viewports at browser zoom',as
  await expect(svg.locator('.sch-nc')).toHaveCount(25);
  await expect(svg.locator('.sch-port-label')).toHaveCount(40);
  await expect(svg.locator('[data-schematic-part="uno"] > title')).toContainText(name);
+ await expect(svg.locator('[data-schematic-part="uno"] > .sch-port-label').first()).toContainText(name);
+ await expect(svg.locator('[data-schematic-part="r0"] > title')).toContainText(name);
+ await expect(svg.locator('[data-schematic-part="r0"] > .sch-port-label').first()).toHaveText(/…$/);
  await expect(svg.locator('[data-terminal="uno::d13"] .sch-port-label')).toContainText('d13 · NC');
  for(let i=0;i<2;i++){
   // Nested SVG bounding rects describe painted content on Chromium, not

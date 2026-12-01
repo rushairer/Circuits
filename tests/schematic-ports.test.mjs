@@ -41,7 +41,15 @@ test('mixed full Uno and three-port devices keep each real terminal including re
  assert.equal((svg.match(/class="sch-pin-lead"/g)||[]).length,28);
  assert.equal((svg.match(/class="sch-junction"/g)||[]).length,9);
  assert.equal((svg.match(/class="sch-crossover"/g)||[]).length,tracks.reduce((n,t)=>n+t.crossings.length,0));
- for(const t of tracks)assert.ok(svg.includes('data-terminal="'+t.terminal.componentId+'::'+t.terminal.pinId+'" data-schematic-net="'+t.terminal.netId+'"'));
+ assert.equal((svg.match(/class="sch-nc"/g)||[]).length,19);
+ for(const t of tracks){
+  const key=t.terminal.componentId+'::'+t.terminal.pinId;
+  const marker='data-terminal="'+key+'" data-schematic-net="'+(t.terminal.netId??'NC')+'"';
+  assert.ok(svg.includes(marker),key);
+  const group=svg.slice(svg.indexOf(marker),svg.indexOf('</g>',svg.indexOf(marker)));
+  if(t.terminal.netId===null){assert.match(group,/class="sch-nc"/);assert.doesNotMatch(group,/class="sch-link"/);}
+  else {assert.match(group,/class="sch-link"/);assert.doesNotMatch(group,/class="sch-nc"/);}
+ }
  assert.ok(renderSchematicWorkspace(d,1.5).includes('width:'+Math.round(layout.width*1.5)+'px;height:'+Math.round(layout.height*1.5)+'px'));
  assert.deepEqual(p,before);
  const moved=structuredClone(p);moved.parts.reverse();moved.wires.reverse();
@@ -95,7 +103,7 @@ test('mixed device columns compact independently without changing track rank or 
  p.parts[0].name='很长的元件名称'.repeat(8);
  for(let i=0;i<3;i++){
   const id='resistor'+i;
-  p.parts.push({id,kind:'resistor',x:0,y:300+i*100,rotation:0,value:330});
+  p.parts.push({id,kind:'resistor',x:0,y:300+i*100,rotation:0,value:330,...(i===0?{name:p.parts[0].name}:{})});
   p.wires.push({id:'extra'+i,from:{componentId:'uno',pinId:'v5'},to:{componentId:id,pinId:'a'},color:'#35b65d'});
  }
  const d=createSchematic(p),snapshot=structuredClone(d),l=portSchematic(d);
@@ -123,8 +131,13 @@ test('mixed device columns compact independently without changing track rank or 
  assert.match(svg,/width="2340"/);
  assert.equal((svg.match(/class="sch-port-label"/g)||[]).length,tracks.length+2*l.devices.length);
  assert.match(svg,/overflow="hidden" style="width:234px;height:17px/);
- assert.ok(svg.includes(p.parts[0].name)); // full name is retained in title
- assert.match(svg,/…/);
+ // The enlarged Uno column now fits this valid name without truncation;
+ // a narrow resistor column must still clip the visible label and keep its title.
+ const uno=svg.slice(svg.indexOf('data-schematic-part="uno"'));
+ const resistor=svg.slice(svg.indexOf('data-schematic-part="resistor0"'),svg.indexOf('data-schematic-part="resistor1"'));
+ assert.ok(uno.includes('>U1 · '+p.parts[0].name+'</text>'));
+ assert.ok(resistor.includes('<title>R1 · '+p.parts[0].name+' · 330 Ω</title>'));
+ assert.match(resistor,/>R1 · [^<]+…<\/text>/);
  assert.match(svg,/>b · NC<\/text>/);
  assert.deepEqual(d,snapshot);
 });
