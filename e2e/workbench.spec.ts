@@ -1407,3 +1407,24 @@ test('Arduino setup timing is one-time and updates phase, GPIO and serial when s
  await expect(page.locator('#uno-serial-lines')).not.toContainText('boot');
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+test('Arduino non-D13 outputs update independently and remain logic-only',async({page})=>{
+ await page.goto('/');
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('#code').fill('void setup(){pinMode(6,OUTPUT);digitalWrite(6,HIGH);delay(5);pinMode(A0,OUTPUT);digitalWrite(A0,HIGH);delay(7);}'+
+ 'void loop(){delay(3);digitalWrite(6,LOW);delay(2);digitalWrite(A0,LOW);delay(2);digitalWrite(6,HIGH);delay(3);}');
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const d6=page.locator('[data-uno-gpio="6"]'),a0=page.locator('[data-uno-gpio="14"]');
+ const next=page.locator('[data-action="uno-time-next"]'),exact=page.locator('#uno-time-exact');
+ await expect(d6).toHaveText('HIGH');await expect(a0).toHaveText('未配置');
+ await expect(page.locator('#uno-level')).toHaveText('未配置');
+ await expect(page.locator('#gpio-external-status')).toHaveCount(0);
+ await expect(page.locator('#uno-preview')).toContainText('暂不可接线或驱动负载');
+ await next.click();await expect(exact).toHaveValue('5');await expect(a0).toHaveText('HIGH');
+ await next.click();await expect(exact).toHaveValue('12');
+ await next.click();await expect(exact).toHaveValue('15');await expect(d6).toHaveText('LOW');await expect(a0).toHaveText('HIGH');
+ await next.click();await expect(exact).toHaveValue('17');await expect(a0).toHaveText('LOW');
+ await exact.fill('22');await exact.press('Tab');await expect(d6).toHaveText('HIGH');await expect(a0).toHaveText('LOW');
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});

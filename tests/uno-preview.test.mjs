@@ -244,3 +244,38 @@ test('setup delay respects existing static grammar and cumulative bounds',()=>{
  assert.equal(sampleUnoPreview(r,119999).stage,'setup');
  assert.equal(sampleUnoPreview(r,120000).stage,'loop');
 });
+
+test('independent Uno digital outputs preserve setup offsets and per-pin cycle state',()=>{
+ const r=compileUnoPreview('const int out=6;void setup(){pinMode(out,OUTPUT);digitalWrite(out,HIGH);delay(5);pinMode(A0,OUTPUT);digitalWrite(A0,HIGH);delay(7);pinMode(13,OUTPUT);}'+
+ 'void loop(){delay(3);digitalWrite(out,LOW);delay(2);digitalWrite(A0,LOW);delay(2);digitalWrite(out,HIGH);digitalWrite(13,HIGH);delay(3);}');
+ assert.equal(r.ok,true,r.reason);
+ assert.equal(r.periodMs,10);assert.equal(r.setupDurationMs,12);
+ assert.deepEqual(r.gpio.map(p=>p.pin),[6,13,14]);
+ const levels=ms=>sampleUnoPreview(r,ms).gpio.map(p=>!p.configured?'U':p.high?'H':'L').join('');
+ for(const [ms,expected] of [[0,'HUU'],[5,'HUH'],[12,'HLH'],[15,'LLH'],[17,'LLL'],[19,'HHL'],[22,'HHL'],[25,'LHL'],[29,'HHL']])
+  assert.equal(levels(ms),expected,String(ms));
+ assert.equal(sampleUnoPreview(r,19).high,true);
+ assert.equal(sampleUnoPreview(r,5).d13Configured,false);
+ assert.equal(r.events.length,1);
+});
+test('all 20 digital pin numbers are accepted without inventing D13 state',()=>{
+ const r=compileUnoPreview('void setup(){'+Array.from({length:20},(_,i)=>'pinMode('+i+',OUTPUT);').join('')+
+ '}void loop(){digitalWrite(19,HIGH);delay(1);}');
+ assert.equal(r.ok,true,r.reason);assert.equal(r.gpio.length,20);
+ assert.equal(sampleUnoPreview(r,1).gpio.find(p=>p.pin===19).high,true);
+ assert.equal(sampleUnoPreview(r,1).high,false);
+ const no13=compileUnoPreview('void setup(){pinMode(A5,OUTPUT);}void loop(){digitalWrite(19,HIGH);delay(1);}');
+ assert.equal(no13.ok,true);assert.equal(no13.d13Configured,false);assert.deepEqual(no13.events,[]);
+});
+test('digital output grammar rejects invalid pins, unconfigured writes and UART conflicts',()=>{
+ for(const s of [
+  'void setup(){pinMode(20,OUTPUT);}void loop(){delay(1);}',
+  'void setup(){pinMode(A6,OUTPUT);}void loop(){delay(1);}',
+  'void setup(){pinMode(2,INPUT_PULLUP);}void loop(){delay(1);}',
+  'void setup(){pinMode(2,OUTPUT);}void loop(){digitalWrite(3,HIGH);delay(1);}',
+  'void setup(){pinMode(2,OUTPUT);}void loop(){delay(1);digitalWrite(2,HIGH);}',
+  'void setup(){pinMode(0,OUTPUT);Serial.begin(9600);}void loop(){delay(1);}',
+  'void setup(){Serial.begin(9600);pinMode(1,OUTPUT);}void loop(){delay(1);}',
+  'const int A0=2;void setup(){pinMode(A0,OUTPUT);}void loop(){delay(1);}'
+ ])assert.equal(compileUnoPreview(s).ok,false,s);
+});

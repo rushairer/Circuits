@@ -305,12 +305,14 @@ function unoPreviewMarkup():string {
  if(!frame)return '';
  const end=unoTimelineEnd(unoPreview);
  return '<section id="uno-preview" class="uno-preview-panel" role="status">'+
-   '<strong>Arduino Uno · D13 / 串口受限时序预览</strong>'+
-   '<div class="uno-readouts"><span>引脚状态 <b id="uno-level" data-level="'+(!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW')+'">'+(!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW')+'</b></span>'+
+   '<strong>Arduino Uno · 数字输出 / 串口受限时序预览</strong>'+
+   '<div class="uno-readouts"><span>D13 状态 <b id="uno-level" data-level="'+(!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW')+'">'+(!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW')+'</b></span>'+
    '<span>时间 <b id="uno-preview-time">'+frame.elapsedMs+' ms</b></span>'+
    '<span id="uno-stage">'+(frame.stage==='setup'?'setup 初始化':'loop 循环')+'</span><span>第 <b id="uno-cycle">'+(frame.stage==='setup'?'—':frame.cycle+1)+'</b> 轮</span></div>'+
+   (frame.gpio.some(p=>p.pin!==13)?'<div class="uno-readouts" aria-label="其他数字输出">'+frame.gpio.filter(p=>p.pin!==13).map(p=>
+    '<span>'+(p.pin<14?'D'+p.pin:'A'+(p.pin-14))+' <b data-uno-gpio="'+p.pin+'" data-level="'+(!p.configured?'UNCONFIGURED':p.high?'HIGH':'LOW')+'">'+(!p.configured?'未配置':p.high?'HIGH':'LOW')+'</b></span>').join('')+'</div><small>其他引脚仅展示逻辑电平，暂不可接线或驱动负载；外部电路仍仅支持 D13。</small>':'')+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
-   '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="D13 时序预览时间光标"/>'+
+   '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
    '<input type="number" id="uno-time-exact" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'"/>'+
    '<button type="button" data-action="uno-time-prev">上一事件</button>'+
@@ -328,6 +330,10 @@ function refreshUnoPreview(){
  lastGpio=frame.d13Configured?analyzeGpioD13(project,frame.high):null;
  const label=app.querySelector<HTMLElement>('#uno-level');
  if(label){label.textContent=!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW';label.dataset.level=!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW';}
+ for(const pin of frame.gpio){
+   const output=app.querySelector<HTMLElement>('[data-uno-gpio="'+pin.pin+'"]');
+   if(output){output.textContent=!pin.configured?'未配置':pin.high?'HIGH':'LOW';output.dataset.level=!pin.configured?'UNCONFIGURED':pin.high?'HIGH':'LOW';}
+ }
  const time=app.querySelector<HTMLElement>('#uno-preview-time');
  if(time)time.textContent=frame.elapsedMs+' ms';
  for(const id of ['#uno-time','#uno-time-exact']){
@@ -884,7 +890,7 @@ function side(){
  if(selectedIds.size>1&&!showCode)return '<h2>已选中 '+selectedIds.size+' 个元件</h2><div class="field"><p>拖动任意已选中元件可整体移动，所有引脚接线会自动跟随。</p><p>按住 Shift 单击添加或移除选中；在空白画布拖动可框选。</p><button data-action="rotate">分别旋转 90°</button><button data-action="delete">删除所选元件</button><button data-action="parts">取消选择</button></div>';
  const chosenWire=project.wires.find(w=>w.id===selection);
  if(chosenWire&&!showCode)return '<h2>导线属性</h2><div class="field"><p>起点：'+escape(chosenWire.from.componentId)+' / '+escape(chosenWire.from.pinId)+'</p><p>终点：'+escape(chosenWire.to.componentId)+' / '+escape(chosenWire.to.pinId)+'</p><label for="wire-color">导线颜色</label><input id="wire-color" type="color" value="'+chosenWire.color+'"/><p>折点 '+(chosenWire.bends?.length??0)+' 个。拖横线可上下平移，拖竖线可左右平移，线段两端仍接在真实引脚上；双击导线添加折点，圆形折点手柄可拖动，靠近原引脚、其他折点或网格时使用带滞回的屏幕像素吸附。</p><button data-action="wire-flip-direction" aria-label="切换已选导线的正交走线方向">↳ '+(chosenWire.routing?('走线：'+(chosenWire.routing==='horizontal'?'横向优先':'纵向优先')+' · 点击切换'):'改为直角走线 · 横向优先')+'</button><button data-action="wire-add-bend">＋ 添加折点</button><button data-action="wire-reset-bends">清除手动折点</button><p>编辑颜色和折点均不改变电气连接。交叉位置可重复点击或按住 Alt 点击切换候选导线。</p><button data-action="delete">删除导线</button><button data-action="parts">返回元件库</button></div>';
- if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。受限 D13 Blink 可按接线驱动外部 LED，串口白名单支持字面量输出及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
+ if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序；仅 D13 可按接线驱动外部 LED。串口支持字面量输出（不可与 D0/D1 输出并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
  const c=project.parts.find(p=>p.id===selection);
  const ledReading=c?.kind==='led'?lastAnalysis?.leds[c.id]:null;
  const meterReading=c?.kind==='multimeter'?lastAnalysis?.meters[c.id]:null;
@@ -1986,7 +1992,7 @@ function handleClick(e:CanvasClick){
    isRunning=false;
    const boards=project.parts.filter(p=>p.kind==='arduino').length;
    unoPreview=boards===1?compileUnoPreview(project.code):
-     {ok:false,reason:'当前仅支持一块 Arduino Uno 的 D13 预览；请先保留恰好一块板卡'};
+     {ok:false,reason:'当前仅支持一块 Arduino Uno 的时序预览；请先保留恰好一块板卡'};
    unoPreviewTimeMs=0;render();break;
  }
  case 'uno-preview-stop':resetUnoPreview();render();break;

@@ -1,20 +1,22 @@
 /**
  * Sandboxed, deterministic Arduino teaching preview (no AVR/C++ execution).
- * Static grammar only: D13 pinMode/digitalWrite, delay, bounded literal
+ * Static grammar only: Uno digital OUTPUT pinMode/digitalWrite, delay, bounded literal
  * Serial.begin/print/println and simple static for loops. No eval, variable expressions, user I/O, timers,
- * dynamic imports, control flow, additional GPIO pins or external libraries.
+ * dynamic imports, general control flow, input/PWM/ADC or external libraries.
  */
 export interface UnoLevelEvent {offsetMs:number;high:boolean}
+export interface UnoPinTimeline {pin:number;configuredAtMs:number;initialHigh:boolean;setupEvents:UnoLevelEvent[];events:UnoLevelEvent[]}
+export interface UnoPinFrame {pin:number;configured:boolean;high:boolean}
 export interface UnoSerialEvent {offsetMs:number;text:string;newline:boolean}
 export type UnoPreviewResult =
  | {ok:true;periodMs:number;initialHigh:boolean;events:readonly UnoLevelEvent[];
-    d13Configured:boolean;serialBaud:number|null;
+    d13Configured:boolean;serialBaud:number|null;gpio:readonly UnoPinTimeline[];
     setupDurationMs:number;setupEvents:readonly UnoLevelEvent[];
     d13ConfiguredAtMs:number|null;serialStartedAtMs:number|null;
     setupSerial:readonly UnoSerialEvent[];loopSerial:readonly UnoSerialEvent[];
     statementCount:number}
  | {ok:false;reason:string};
-export interface UnoPreviewFrame {elapsedMs:number;phaseMs:number;cycle:number;high:boolean;stage:'setup'|'loop';d13Configured:boolean}
+export interface UnoPreviewFrame {elapsedMs:number;phaseMs:number;cycle:number;high:boolean;stage:'setup'|'loop';d13Configured:boolean;gpio:readonly UnoPinFrame[]}
 export interface UnoSerialLine {timeMs:number;text:string}
 export interface UnoSerialSnapshot {
  baudRate:number;lines:readonly UnoSerialLine[];pending:string;
@@ -164,11 +166,11 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  const stripped=stripComments(source);
  if(stripped===null)return fail('注释或字符串未正确闭合');
  let clean=stripped;
- const aliases=new Map<string,number>([['LED_BUILTIN',13]]);
+ const aliases=new Map<string,number>([['LED_BUILTIN',13],['A0',14],['A1',15],['A2',16],['A3',17],['A4',18],['A5',19]]);
  let aliasError='';
  clean=clean.replace(/(?:^|\n)[ \t]*#define[ \t]+([A-Za-z_]\w*)[ \t]+(\d+)[ \t]*(?=\n|$)/g,
    (_whole,name:string,value:string)=>{
-     if(aliases.has(name)||aliases.size>=16)aliasError='重复或过多的引脚常量';
+     if(aliases.has(name)||aliases.size>=22)aliasError='重复或过多的引脚常量';
      else aliases.set(name,Number(value));
      return '\n';
    });
@@ -189,7 +191,7 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  clean=clean.replace(/\b(?:const\s+)?int\s+([A-Za-z_]\w*)\s*=\s*(\d+)\s*;/g,
    (_whole,name:string,value:string,offset:number)=>{
      if(!globalOffsets.has(offset))return _whole;
-     if(aliases.has(name)||aliases.size>=16)aliasError='重复或过多的引脚常量';
+     if(aliases.has(name)||aliases.size>=22)aliasError='重复或过多的引脚常量';
      else aliases.set(name,Number(value));
      return ' ';
    });
@@ -203,7 +205,10 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  if(setup.items.length+loop.items.length>MAX_OPERATIONS)
    return fail('总指令数量超过 '+MAX_OPERATIONS+' 条');
 
- const pin13=(value:string)=>value==='13'||aliases.get(value)===13;
+ const pinNumber=(value:string):number|null=>{
+   const n=/^(?:0|[1-9]\d?)$/.test(value)?Number(value):aliases.get(value);
+   return typeof n==='number'&&Number.isInteger(n)&&n>=0&&n<=19?n:null;
+ };
  const pinArgs=(args:string)=>args.split(',').map(s=>s.trim());
  const printEvents=(items:readonly Operation[])=>{
    const entries:UnoSerialEvent[]=[];
@@ -220,17 +225,18 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
    }
    return entries;
  };
- let configured=false,initialHigh=false,serialBaud:number|null=null;
- let setupDurationMs=0,d13ConfiguredAtMs:number|null=null,serialStartedAtMs:number|null=null;
- const setupEvents:UnoLevelEvent[]=[];
+ let serialBaud:number|null=null;
+ let setupDurationMs=0,serialStartedAtMs:number|null=null;
+ const pins=new Map<number,UnoPinTimeline>();
  for(const item of setup.items){
-   const args=pinArgs(item.args);
-   if(item.name==='pinMode'&&args.length===2&&pin13(args[0])&&args[1]==='OUTPUT'){
-     configured=true;d13ConfiguredAtMs??=setupDurationMs;
+   const args=pinArgs(item.args),pin=pinNumber(args[0]);
+   const output=pin===null?undefined:pins.get(pin);
+   if(item.name==='pinMode'&&args.length===2&&pin!==null&&args[1]==='OUTPUT'){
+     if(!output)pins.set(pin,{pin,configuredAtMs:setupDurationMs,initialHigh:false,setupEvents:[],events:[]});
    }
-   else if(item.name==='digitalWrite'&&args.length===2&&pin13(args[0])&&
-     (args[1]==='HIGH'||args[1]==='LOW')&&configured){
-     initialHigh=args[1]==='HIGH';setupEvents.push({offsetMs:setupDurationMs,high:initialHigh});
+   else if(item.name==='digitalWrite'&&args.length===2&&output&&
+     (args[1]==='HIGH'||args[1]==='LOW')){
+     output.initialHigh=args[1]==='HIGH';output.setupEvents.push({offsetMs:setupDurationMs,high:output.initialHigh});
    }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
      const delay=Number(args[0]);
      if(delay>MAX_DELAY_MS)return fail('单次 delay 不能超过 60000ms');
@@ -243,16 +249,17 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
    }
    else if((item.name==='Serial.print'||item.name==='Serial.println')&&
      serialBaud!==null&&serialLiteral(item.args)!==null){}
-   else return fail('setup 仅支持 D13 的 pinMode/digitalWrite、整数 delay、Serial.begin 和字面量 Serial.print/println');
+   else return fail('setup 仅支持 Uno 数字引脚的 OUTPUT/digitalWrite、整数 delay、Serial.begin 和字面量 Serial.print/println');
  }
- if(!configured&&serialBaud===null)return fail('setup 必须配置 D13 OUTPUT，或先执行 Serial.begin');
+ if(!pins.size&&serialBaud===null)return fail('setup 必须配置数字引脚 OUTPUT，或先执行 Serial.begin');
+ if(serialBaud!==null&&(pins.has(0)||pins.has(1)))return fail('串口预览与 D0/D1 数字输出不能同时使用');
  let offset=0;
- const events:UnoLevelEvent[]=[];
  for(const item of loop.items){
-   const args=pinArgs(item.args);
-   if(item.name==='digitalWrite'&&args.length===2&&pin13(args[0])&&
-     (args[1]==='HIGH'||args[1]==='LOW')&&configured){
-     events.push({offsetMs:offset,high:args[1]==='HIGH'});
+   const args=pinArgs(item.args),pin=pinNumber(args[0]);
+   const output=pin===null?undefined:pins.get(pin);
+   if(item.name==='digitalWrite'&&args.length===2&&output&&
+     (args[1]==='HIGH'||args[1]==='LOW')){
+     output.events.push({offsetMs:offset,high:args[1]==='HIGH'});
    }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
      const delay=Number(args[0]);
      if(delay>MAX_DELAY_MS)return fail('单次 delay 不能超过 60000ms');
@@ -260,10 +267,10 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
      if(offset>MAX_CYCLE_MS)return fail('一个 loop 周期不能超过 120000ms');
    }else if((item.name==='Serial.print'||item.name==='Serial.println')&&
       serialBaud!==null&&serialLiteral(item.args)!==null){}
-   else return fail('loop 仅支持 D13 digitalWrite、整数 delay 和已初始化串口的字面量 print/println');
+   else return fail('loop 仅支持已配置数字引脚的 digitalWrite、整数 delay 和已初始化串口的字面量 print/println');
  }
  if(offset<1)return fail('loop 需要正数 delay 才能构成有界循环');
- if(events.some(e=>e.offsetMs>=offset))return fail('最后一次 digitalWrite 后应有正数 delay，以定义周期终点');
+ if([...pins.values()].some(p=>p.events.some(e=>e.offsetMs>=offset)))return fail('最后一次 digitalWrite 后应有正数 delay，以定义周期终点');
  const setupSerial=printEvents(setup.items),loopSerial=printEvents(loop.items);
  if(!setupSerial||!loopSerial)return fail('串口每段最多输出 48 次，单条字面量最多 120 字符');
  if(loopSerial.some(e=>e.offsetMs>=offset))
@@ -272,31 +279,33 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
    events.reduce((n,e)=>n+e.text.length,0);
  if(textSize(setupSerial)>1024||textSize(loopSerial)>1024)
    return fail('每段串口预览输出内容不得超过 1024 字符');
+ const gpio=[...pins.values()].sort((a,b)=>a.pin-b.pin),d13=pins.get(13);
+ // Keep the legacy D13 projection for the existing external-load model.
  return {
-   ok:true,periodMs:offset,initialHigh,events,
-   d13Configured:configured,serialBaud,setupSerial,loopSerial,
-   setupDurationMs,setupEvents,d13ConfiguredAtMs,serialStartedAtMs,
+   ok:true,periodMs:offset,initialHigh:d13?.initialHigh??false,events:d13?.events??[],
+   d13Configured:!!d13,serialBaud,setupSerial,loopSerial,gpio,
+   setupDurationMs,setupEvents:d13?.setupEvents??[],d13ConfiguredAtMs:d13?.configuredAtMs??null,serialStartedAtMs,
    statementCount:setup.items.length+loop.items.length
  };
 }
 
-/** D13 logic preview samples are read-only; no clock or runtime is started. */
+/** Independent digital OUTPUT samples, without a clock or electrical solver. */
 export function sampleUnoPreview(result:UnoPreviewResult,elapsedMs:number):UnoPreviewFrame|null {
  if(!result.ok||!Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>3600000)return null;
- const ms=Math.floor(elapsedMs);
- const d13Configured=result.d13ConfiguredAtMs!==null&&ms>=result.d13ConfiguredAtMs;
- if(ms<result.setupDurationMs){
-   let high=false;
-   for(const event of result.setupEvents){if(event.offsetMs>ms)break;high=event.high;}
-   return {elapsedMs:ms,phaseMs:ms,cycle:-1,high,stage:'setup',d13Configured};
- }
- const loopMs=ms-result.setupDurationMs,cycle=Math.floor(loopMs/result.periodMs),phaseMs=loopMs%result.periodMs;
- let high=cycle===0?result.initialHigh:(result.events.at(-1)?.high??result.initialHigh);
- for(const event of result.events){
-   if(event.offsetMs>phaseMs)break;
-   high=event.high;
- }
- return {elapsedMs:ms,phaseMs,cycle,high,stage:'loop',d13Configured};
+ const ms=Math.floor(elapsedMs),initializing=ms<result.setupDurationMs;
+ const loopMs=ms-result.setupDurationMs;
+ const cycle=initializing?-1:Math.floor(loopMs/result.periodMs),phaseMs=initializing?ms:loopMs%result.periodMs;
+ const gpio=result.gpio.map(pin=>{
+   const configured=ms>=pin.configuredAtMs;
+   let high=initializing?false:cycle===0?pin.initialHigh:(pin.events.at(-1)?.high??pin.initialHigh);
+   for(const event of initializing?pin.setupEvents:pin.events){
+     if(event.offsetMs>phaseMs)break;
+     high=event.high;
+   }
+   return {pin:pin.pin,configured,high:configured&&high};
+ });
+ const d13=gpio.find(p=>p.pin===13);
+ return {elapsedMs:ms,phaseMs,cycle,high:d13?.high??false,stage:initializing?'setup':'loop',d13Configured:d13?.configured??false,gpio};
 }
 
 /** A bounded tail of deterministic print operations through the chosen time. */

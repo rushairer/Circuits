@@ -30,3 +30,14 @@ test('setup timeline navigates one-time events and shifted loop boundaries',()=>
  for(const [from,to] of [[0,2000],[2000,4000],[4000,5000],[5000,9000],[9000,12000],[12000,13000],[13000,15000],[15000,16000],[16000,18000]])assert.equal(stepUnoTimeline(t,from,1),to);
  for(const [from,to] of [[18000,16000],[15000,13000],[12000,9000],[9000,5000],[5000,4000],[2000,0]])assert.equal(stepUnoTimeline(t,from,-1),to);
 });
+
+test('timeline visits non-D13 setup configuration and writes in every cycle',()=>{
+ const t={periodMs:10,setupDurationMs:12,events:[],loopSerial:[],gpio:[
+  {configuredAtMs:2,setupEvents:[{offsetMs:5}],events:[{offsetMs:3}]},
+  {configuredAtMs:7,setupEvents:[{offsetMs:9}],events:[{offsetMs:8}]}
+ ]};
+ for(const [from,to] of [[0,2],[2,5],[5,7],[7,9],[9,12],[12,15],[15,20],[20,22],[22,25],[25,30]])
+  assert.equal(stepUnoTimeline(t,from,1),to);
+ for(const [from,to] of [[30,25],[25,22],[22,20],[20,15],[15,12],[12,9],[9,7],[7,5],[5,2],[2,0]])
+  assert.equal(stepUnoTimeline(t,from,-1),to);
+});
