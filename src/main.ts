@@ -21,6 +21,7 @@ import { renderCircuitNotes, notePreviewLines } from './ui/note-render.js';
 import { snapWireWaypoint, type WaypointGuide, type WaypointSnapMemory } from './core/waypoint-snap.js';
 import { demo, validProject, parts, labels, pins, size, type Project, type Kind, type Part, type Endpoint, type Wire } from './model.js';
 import { evaluate } from './core/simulator.js';
+import { unoTimelineEnd,clampUnoTimelineTime,stepUnoTimeline } from './core/uno-timeline.js';
 import { compileUnoPreview, sampleUnoPreview, sampleUnoSerial, type UnoPreviewResult, type UnoSerialSnapshot } from './core/uno-preview.js';
 import { analyzeGpioD13, type GpioD13Analysis } from './core/gpio-d13.js';
 import { analyzeDC, type DcAnalysis } from './core/dc-analysis.js';
@@ -302,13 +303,19 @@ function unoPreviewMarkup():string {
    '<small>不会执行任意 Arduino C++，也不会向浏览器注入代码。</small></section>';
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return '';
+ const end=unoTimelineEnd(unoPreview);
  return '<section id="uno-preview" class="uno-preview-panel" role="status">'+
    '<strong>Arduino Uno · D13 / 串口受限时序预览</strong>'+
    '<div class="uno-readouts"><span>引脚状态 <b id="uno-level" data-level="'+(!unoPreview.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW')+'">'+(!unoPreview.d13Configured?'未配置':frame.high?'HIGH':'LOW')+'</b></span>'+
    '<span>时间 <b id="uno-preview-time">'+frame.elapsedMs+' ms</b></span>'+
    '<span>第 <b id="uno-cycle">'+(frame.cycle+1)+'</b> 轮</span></div>'+
-   '<label for="uno-time">仿真时间（0–5000ms）</label>'+
-   '<input type="range" id="uno-time" min="0" max="5000" step="50" value="'+unoPreviewTimeMs+'" aria-label="D13 时序预览时间光标"/>'+
+   '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
+   '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="D13 时序预览时间光标"/>'+
+   '<label for="uno-time-exact">精确时间（毫秒）</label>'+
+   '<input type="number" id="uno-time-exact" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'"/>'+
+   '<button type="button" data-action="uno-time-prev">上一事件</button>'+
+   '<button type="button" data-action="uno-time-next">下一事件</button>'+
+   '<small>按毫秒定位；事件按钮跳转至 GPIO 写入、串口输出或循环边界。</small>'+
    '<small>循环周期 '+unoPreview.periodMs+'ms · '+unoPreview.statementCount+
      ' 条受支持语句。外接电路按电气连接计算，非完整 AVR/GPIO 硬件仿真。</small>'+
    (unoPreview.d13Configured?'<section id="gpio-external-status" class="gpio-external-status" aria-label="D13 外接 LED 仿真">'+gpioSummaryMarkup()+'</section>':'')+
@@ -323,6 +330,10 @@ function refreshUnoPreview(){
  if(label){label.textContent=!unoPreview.d13Configured?'未配置':frame.high?'HIGH':'LOW';label.dataset.level=!unoPreview.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW';}
  const time=app.querySelector<HTMLElement>('#uno-preview-time');
  if(time)time.textContent=frame.elapsedMs+' ms';
+ for(const id of ['#uno-time','#uno-time-exact']){
+   const input=app.querySelector<HTMLInputElement>(id);
+   if(input)input.value=String(frame.elapsedMs);
+ }
  const cycle=app.querySelector<HTMLElement>('#uno-cycle');
  if(cycle)cycle.textContent=String(frame.cycle+1);
  app.querySelectorAll<SVGCircleElement>('[data-uno-d13-led]').forEach(el=>
@@ -1977,6 +1988,12 @@ function handleClick(e:CanvasClick){
    unoPreviewTimeMs=0;render();break;
  }
  case 'uno-preview-stop':resetUnoPreview();render();break;
+ case 'uno-time-prev':case 'uno-time-next':
+   if(unoPreview?.ok){
+     unoPreviewTimeMs=stepUnoTimeline(unoPreview,unoPreviewTimeMs,action==='uno-time-next'?1:-1);
+     refreshUnoPreview();
+   }
+   break;
  case 'uno-serial-export':{
    const snapshot=unoPreview?.ok?sampleUnoSerial(unoPreview,unoPreviewTimeMs):null;
    if(snapshot)download(serialText(snapshot)+'\n','circuits-serial-monitor.txt');
@@ -2025,9 +2042,9 @@ app.addEventListener('input',e=>{
    return;
  }
  if(t.id==='uno-time'&&unoPreview?.ok){
-   const ms=Number(t.value);
-   if(Number.isFinite(ms)){
-     unoPreviewTimeMs=Math.max(0,Math.min(5000,Math.round(ms/50)*50));
+   const ms=clampUnoTimelineTime(unoPreview,Number(t.value));
+   if(ms!==null){
+     unoPreviewTimeMs=ms;
      refreshUnoPreview();
    }
    return;
@@ -2091,6 +2108,11 @@ app.addEventListener('input',e=>{
  }});
 app.addEventListener('change',async e=>{
  const t=e.target as HTMLInputElement;
+ if(t.id==='uno-time-exact'&&unoPreview?.ok){
+   const ms=t.value.trim()?clampUnoTimelineTime(unoPreview,Number(t.value)):null;
+   if(ms!==null)unoPreviewTimeMs=ms;
+   refreshUnoPreview();return;
+ }
  if(t.closest('#schematic-properties'))return; // Explicit apply, no blur-time mutation.
  const quickField=t.dataset.quickField;
  if(quickField){

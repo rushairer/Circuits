@@ -1346,3 +1346,33 @@ test('crossing bridge: changing an existing waypoint redraws the jump without cr
  const restored=await page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')||'{}').wires.find((w:{id:string})=>w.id==='w2').bends);
  expect(restored).toEqual([{x:370,y:380},{x:370,y:275}]);
 });
+
+test('Arduino preview navigates long periods and exact GPIO/serial event boundaries',async({page})=>{
+ await page.goto('/');
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('#code').fill('void setup(){pinMode(13,OUTPUT);Serial.begin(9600);}'+
+  'void loop(){digitalWrite(13,HIGH);delay(3);Serial.println("tick");delay(5998);digitalWrite(13,LOW);Serial.println("off");delay(6002);}');
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const slider=page.locator('#uno-time'),exact=page.locator('#uno-time-exact');
+ const next=page.locator('[data-action="uno-time-next"]'),prev=page.locator('[data-action="uno-time-prev"]');
+ await expect(slider).toHaveAttribute('max','24006');
+ await expect(slider).toHaveAttribute('step','1');
+ await expect(page.locator('#uno-level')).toHaveText('HIGH');
+ await next.click();await expect(exact).toHaveValue('3');
+ await expect(page.locator('#uno-serial-lines')).toContainText('[3 ms] tick');
+ await next.click();await expect(slider).toHaveValue('6001');
+ await expect(page.locator('#uno-level')).toHaveText('LOW');
+ await expect(page.locator('#uno-serial-lines')).toContainText('[6001 ms] off');
+ await next.click();await expect(exact).toHaveValue('12003');
+ await expect(page.locator('#uno-cycle')).toHaveText('2');
+ await expect(page.locator('#uno-level')).toHaveText('HIGH');
+ await prev.click();await expect(exact).toHaveValue('6001');
+ await exact.fill('6000');await exact.press('Tab');
+ await expect(slider).toHaveValue('6000');
+ await expect(page.locator('#uno-level')).toHaveText('HIGH');
+ await slider.evaluate((el:HTMLInputElement)=>{el.value='6001';el.dispatchEvent(new Event('input',{bubbles:true}));});
+ await expect(exact).toHaveValue('6001');
+ await expect(page.locator('#uno-level')).toHaveText('LOW');
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});
