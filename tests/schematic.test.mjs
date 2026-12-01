@@ -17,7 +17,7 @@ test('demo electrical schematic has three distinct connected nets, ignores unuse
  assert.equal(diagram.nets.length,3);
  assert.equal(diagram.wireCount,3);
  assert.equal(diagram.insertionCount,0);
- assert.equal(diagram.unconnectedTerminals,3);
+ assert.equal(diagram.unconnectedTerminals,22);
  assert.equal(terminal(diagram,'b1','positive').netId,terminal(diagram,'r1','a').netId);
  assert.equal(terminal(diagram,'r1','b').netId,terminal(diagram,'l1','anode').netId);
  assert.equal(terminal(diagram,'l1','cathode').netId,terminal(diagram,'b1','negative').netId);
@@ -138,7 +138,7 @@ test('SVG viewer escapes all project names and endpoint metadata and keeps no ex
  assert.match(markup,/data-schematic-route-mode="orthogonal"/);
  assert.match(markup,/class="sch-bus"/);
  assert.doesNotMatch(markup,/ C[0-9.]+ /);
- assert.equal((markup.match(/class="sch-terminal"/g)||[]).length,9);
+ assert.equal((markup.match(/class="sch-terminal"/g)||[]).length,28);
  const panel=renderSchematicPanel(d);
  assert.match(panel,/role="dialog" aria-modal="true"/);
  assert.match(panel,/data-action="schematic-export"/);

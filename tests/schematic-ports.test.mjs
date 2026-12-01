@@ -16,12 +16,15 @@ function fixture(){
  connect('uno','gnd','pot','b');connect('uno','gnd','pot','wiper');
  return p;
 }
-test('mixed three-port devices keep each real terminal including repeated net membership',()=>{
+test('mixed full Uno and three-port devices keep each real terminal including repeated net membership',()=>{
  const p=fixture(),before=structuredClone(p),d=createSchematic(p),layout=portSchematic(d);
  assert.ok(layout);assert.equal(layout.devices.length,3);assert.equal(layout.rails.length,3);
  const tracks=layout.devices.flatMap(x=>x.tracks);
- assert.equal(tracks.length,9);assert.equal(new Set(tracks.map(t=>t.x)).size,9);
+ assert.equal(tracks.length,28);assert.equal(new Set(tracks.map(t=>t.x)).size,28);
+ assert.equal(tracks.filter(t=>t.terminal.netId===null).length,19);
+ assert.ok(layout.rails.every(r=>r.y>Math.max(...tracks.map(t=>t.y))+20));
  for(const t of tracks){
+  if(t.terminal.netId===null){assert.equal(t.endY,null);assert.deepEqual(t.crossings,[]);continue;}
   const rail=layout.rails.find(r=>r.id===t.terminal.netId);
   assert.equal(t.endY,rail.y);assert.ok(t.x<=rail.x2);
   assert.deepEqual(t.crossings,layout.rails.filter(r=>r.y<t.endY&&t.x>=r.x1&&t.x<=r.x2).map(r=>({netId:r.id,y:r.y})));
@@ -34,8 +37,8 @@ test('mixed three-port devices keep each real terminal including repeated net me
  assert.equal(pot.tracks[1].terminal.netId,pot.tracks[2].terminal.netId);
  const svg=schematicSvg(d);
  assert.match(svg,/data-schematic-route-mode="ports"/);
- assert.equal((svg.match(/class="sch-terminal"/g)||[]).length,9);
- assert.equal((svg.match(/class="sch-pin-lead"/g)||[]).length,9);
+ assert.equal((svg.match(/class="sch-terminal"/g)||[]).length,28);
+ assert.equal((svg.match(/class="sch-pin-lead"/g)||[]).length,28);
  assert.equal((svg.match(/class="sch-junction"/g)||[]).length,9);
  assert.equal((svg.match(/class="sch-crossover"/g)||[]).length,tracks.reduce((n,t)=>n+t.crossings.length,0));
  for(const t of tracks)assert.ok(svg.includes('data-terminal="'+t.terminal.componentId+'::'+t.terminal.pinId+'" data-schematic-net="'+t.terminal.netId+'"'));
@@ -58,7 +61,7 @@ test('port view escapes source labels and refuses mismatched or disconnected gra
  const partialSvg=schematicSvg(partial);
  assert.match(partialSvg,/data-schematic-route-mode="ports"/);
  assert.match(partialSvg,/data-terminal="pot::wiper" data-schematic-net="NC"/);
- assert.equal((partialSvg.match(/class="sch-nc"/g)||[]).length,1);
+ assert.equal((partialSvg.match(/class="sch-nc"/g)||[]).length,20);
  assert.equal((partialSvg.match(/class="sch-junction"/g)||[]).length,8);
  const badCount=structuredClone(partial);badCount.unconnectedTerminals=0;
  assert.equal(portSchematic(badCount),null);
@@ -79,10 +82,10 @@ test('adjacent rail optimization strictly reduces crossings without merging port
  const d=createSchematic(p),before=structuredClone(d),l=portSchematic(d);
  assert.ok(l);
  const tracks=l.devices.flatMap(dev=>dev.tracks),baseline=[...l.rails].sort((a,b)=>a.x2-b.x2||a.id.localeCompare(b.id,'en'));
- const oldCount=tracks.reduce((n,t)=>n+baseline.slice(0,baseline.findIndex(r=>r.id===t.terminal.netId)).filter(r=>t.x<=r.x2).length,0);
+ const oldCount=tracks.filter(t=>t.endY!==null).reduce((n,t)=>n+baseline.slice(0,baseline.findIndex(r=>r.id===t.terminal.netId)).filter(r=>t.x<=r.x2).length,0);
  const newCount=tracks.reduce((n,t)=>n+t.crossings.length,0);
  assert.ok(newCount<oldCount);
- assert.equal(tracks.length,9);assert.deepEqual(d,before);
+ assert.equal(tracks.length,28);assert.deepEqual(d,before);
  const reversed=structuredClone(d);reversed.components.reverse();reversed.nets.reverse();
  assert.deepEqual(portSchematic(reversed),l);
 });
@@ -97,13 +100,13 @@ test('mixed device columns compact independently without changing track rank or 
  }
  const d=createSchematic(p),snapshot=structuredClone(d),l=portSchematic(d);
  assert.ok(l);
- assert.equal(l.width,1580); // 80 + 3*270 + 3*230
- assert.ok(l.width<80+320*l.devices.length);
+ assert.equal(l.width,2340); // 80 + 1030 + 2*270 + 3*230
+ assert.ok(l.width<80+1030*l.devices.length);
  const tracks=l.devices.flatMap(dev=>dev.tracks);
  const xs=tracks.map(t=>t.x).sort((a,b)=>a-b);
  for(let i=1;i<xs.length;i++)assert.ok(xs[i]-xs[i-1]>=40);
  for(const dev of l.devices){
-  assert.equal(dev.columnWidth,dev.tracks.length===3?270:230);
+  assert.equal(dev.columnWidth,190+(dev.tracks.length-1)*40);
   for(const t of dev.tracks){
    assert.ok(t.x-dev.x-35>=90);
    if(t.terminal.netId===null){assert.equal(t.endY,null);assert.deepEqual(t.crossings,[]);continue;}
@@ -112,12 +115,12 @@ test('mixed device columns compact independently without changing track rank or 
   }
  }
  // The old equal-width projection had the same strict left/right track order.
- const oldX=new Map(l.devices.flatMap((dev,i)=>dev.tracks.map((t,j)=>[t,80+i*320+260-j*55])));
+ const oldX=new Map(l.devices.flatMap((dev,i)=>dev.tracks.map((t,j)=>[t,80+i*1400+1300-j*55])));
  const crossings=tracks.reduce((n,t)=>n+t.crossings.length,0);
  const priorCrossings=tracks.reduce((n,t)=>n+(t.endY===null?0:l.rails.filter(r=>r.y<t.endY&&oldX.get(t)<=Math.max(...tracks.filter(q=>q.terminal.netId===r.id).map(q=>oldX.get(q)))).length),0);
  assert.equal(crossings,priorCrossings);
  const svg=schematicSvg(d);
- assert.match(svg,/width="1580"/);
+ assert.match(svg,/width="2340"/);
  assert.equal((svg.match(/class="sch-port-label"/g)||[]).length,tracks.length+2*l.devices.length);
  assert.match(svg,/overflow="hidden" style="width:234px;height:17px/);
  assert.ok(svg.includes(p.parts[0].name)); // full name is retained in title

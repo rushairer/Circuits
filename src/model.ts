@@ -1,3 +1,5 @@
+import { UNO_WIREABLE_PINS } from './core/uno-pin-layout.js';
+
 export type Kind = 'battery' | 'resistor' | 'led' | 'breadboard' | 'arduino' | 'switch' | 'pushbutton' | 'potentiometer' | 'capacitor' | 'buzzer' | 'multimeter' | 'ammeter' | 'servo';
 export type LedColor='red'|'green'|'yellow'|'orange'|'blue'|'white';
 /** Resistor input prefix; electrical values remain stored in ohms. */
@@ -29,7 +31,7 @@ for(let column=0;column<22;column++){
 }
 export const pins:Record<Kind,Record<string,[number,number]>>={
   battery:{positive:[90,38],negative:[90,100]},resistor:{a:[0,30],b:[140,30]},led:{anode:[0,65],cathode:[110,65]},
-  breadboard:breadboardPins,arduino:{d13:[166,8],gnd:[70,165],v5:[105,165]},
+  breadboard:breadboardPins,arduino:UNO_WIREABLE_PINS,
   switch:{a:[0,55],b:[140,55]},pushbutton:{a:[0,65],b:[110,65]},
   potentiometer:{a:[0,90],wiper:[60,108],b:[120,90]},
   capacitor:{a:[0,79],b:[95,79]},buzzer:{positive:[0,90],negative:[110,90]},

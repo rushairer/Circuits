@@ -16,7 +16,7 @@ test('editor switches between circuit, schematic, BOM without editing a single e
  await expect(page.locator('.schematic-svg .sch-net')).toHaveCount(3);
  await expect(page.locator('.schematic-svg .sch-link')).toHaveCount(6);
  await expect(page.locator('.schematic-svg .sch-symbol')).toHaveCount(4);
- await expect(page.locator('.schematic-svg .sch-pin-lead')).toHaveCount(9);
+ await expect(page.locator('.schematic-svg .sch-pin-lead')).toHaveCount(28);
  const resistorLead=page.locator('.schematic-svg [data-terminal="r1::a"] .sch-pin-lead');
  await expect(resistorLead).toHaveAttribute('d',/^M[0-9.]+ [0-9.]+ H[0-9.]+$/);
  await expect(page.locator('#board')).toHaveCount(0);
@@ -333,7 +333,7 @@ test('multi-port schematic preserves UNO, servo and potentiometer terminal ident
  const svg=page.locator('.schematic-svg');
  await expect(svg).toHaveAttribute('data-schematic-route-mode','ports');
  await expect(svg.locator('.sch-component')).toHaveCount(3);
- await expect(svg.locator('.sch-terminal')).toHaveCount(9);
+ await expect(svg.locator('.sch-terminal')).toHaveCount(28);
  await expect(svg.locator('.sch-net')).toHaveCount(3);
  const net=await svg.locator('[data-terminal="uno::gnd"]').getAttribute('data-schematic-net');
  expect(net).toBeTruthy();
@@ -362,7 +362,7 @@ test('partially connected UNO keeps unused pin visible without a network rail',a
  await page.locator('#tab-schematic').click();
  const svg=page.locator('.schematic-svg'),nc=svg.locator('[data-terminal="uno::d13"]');
  await expect(svg).toHaveAttribute('data-schematic-route-mode','ports');
- await expect(svg.locator('.sch-terminal')).toHaveCount(5);
+ await expect(svg.locator('.sch-terminal')).toHaveCount(24);
  await expect(svg.locator('.sch-net')).toHaveCount(2);
  await expect(svg.locator('.sch-junction')).toHaveCount(4);
  await expect(nc).toHaveAttribute('data-schematic-net','NC');
@@ -393,10 +393,10 @@ test('compact mixed-port labels retain bounded SVG viewports at browser zoom',as
  await page.locator('#tab-schematic').click();
  const svg=page.locator('.schematic-svg');
  await expect(svg).toHaveAttribute('data-schematic-route-mode','ports');
- await expect(svg).toHaveAttribute('width','1270');
+ await expect(svg).toHaveAttribute('width','2030');
  await expect(svg.locator('.sch-component')).toHaveCount(5);
- await expect(svg.locator('.sch-nc')).toHaveCount(6);
- await expect(svg.locator('.sch-port-label')).toHaveCount(21);
+ await expect(svg.locator('.sch-nc')).toHaveCount(25);
+ await expect(svg.locator('.sch-port-label')).toHaveCount(40);
  await expect(svg.locator('[data-schematic-part="uno"] > title')).toContainText(name);
  await expect(svg.locator('[data-terminal="uno::d13"] .sch-port-label')).toContainText('d13 · NC');
  for(let i=0;i<2;i++){

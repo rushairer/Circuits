@@ -1,5 +1,6 @@
 import { pins, type Endpoint, type Project, type Wire } from '../model.js';
 import { pinWorld, type Point } from './geometry.js';
+import { UNO_SOCKET_HIT_RADIUS } from './uno-pin-layout.js';
 
 export interface TerminalHit { endpoint: Endpoint; point: Point; distance: number }
 
@@ -28,7 +29,7 @@ export function nearestTerminal(
    const point=pinWorld(endpoint,[part]);
    if(!point)continue;
    const distance=Math.hypot(point.x-target.x,point.y-target.y);
-   if(distance<=radius&&(!best||distance<best.distance-1e-9))best={endpoint,point,distance};
+   if(distance<=(part.kind==='arduino'?Math.min(radius,UNO_SOCKET_HIT_RADIUS):radius)&&(!best||distance<best.distance-1e-9))best={endpoint,point,distance};
   }
  }
  return best;

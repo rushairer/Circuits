@@ -1,4 +1,5 @@
 import type { SchematicComponent } from '../core/schematic.js';
+import { UNO_WIREABLE_PINS } from '../core/uno-pin-layout.js';
 
 interface SymbolArtwork {
  body:string;
@@ -14,7 +15,7 @@ export function connectedSchematicSymbol(component:SchematicComponent):SymbolArt
  const x=component.x+70;
  const points=new Map(component.terminals.map(t=>[t.pinId,t]));
  const ids=component.kind==='potentiometer'?['a','wiper','b']:
-  component.kind==='arduino'?['d13','gnd','v5']:
+  component.kind==='arduino'?Object.keys(UNO_WIREABLE_PINS):
   component.kind==='servo'?['signal','positive','negative']:
   component.kind==='led'?['anode','cathode']:
   ['battery','buzzer','multimeter','ammeter'].includes(component.kind)?['positive','negative']:

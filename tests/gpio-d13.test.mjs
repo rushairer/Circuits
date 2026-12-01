@@ -164,3 +164,19 @@ test('malformed project is rejected rather than generating an invalid synthetic 
  assert.equal(validProject(p),false);
  assert.equal(analyzeGpioD13(p,true).ok,false);
 });
+
+test('new GPIO wiring cannot be accidentally remapped to GND by the legacy D13 solver',async()=>{
+ const {hasUnsupportedUnoWiring}=await import('../.test-dist/core/gpio-d13.js');
+ for(const pin of ['d0','d6','d12','a0','a5']){
+  const p=project();p.wires.push(wire('extra','a1',pin,'l1','cathode'));
+  assert.ok(validProject(p));assert.equal(hasUnsupportedUnoWiring(p),true);
+  const before=structuredClone(p);
+  for(const high of [true,false]){
+   const result=analyzeGpioD13(p,high);
+   assert.equal(result.ok,false);assert.match(result.reason,/尚未提供外接电气模型/);
+   assert.equal(result.driverMilliAmps,null);assert.equal(result.leds.l1,undefined);
+  }
+  assert.deepEqual(p,before);
+ }
+ assert.equal(hasUnsupportedUnoWiring(project()),false);
+});

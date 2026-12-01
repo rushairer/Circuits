@@ -37,6 +37,13 @@ function allocateId(existing:Set<string>,prefix:string):string {
   return name;
 }
 
+/** The legacy D13-only source mapper must never map new GPIOs to GND.
+ * Expose the unsupported-wiring status even for sketches without D13. */
+export function hasUnsupportedUnoWiring(project:Project):boolean {
+ const ids=new Set(project.parts.filter(p=>p.kind==='arduino').map(p=>p.id));
+ return project.wires.some(w=>[w.from,w.to].some(e=>ids.has(e.componentId)&&e.pinId!=='d13'&&e.pinId!=='gnd'));
+}
+
 export function analyzeGpioD13(project:Project,high:boolean):GpioD13Analysis {
   if(!validProject(project))return unsupported(high,'电路工程不符合合法模型格式');
   const unos=project.parts.filter(p=>p.kind==='arduino');
@@ -48,6 +55,8 @@ export function analyzeGpioD13(project:Project,high:boolean):GpioD13Analysis {
   );
   if(touches('v5'))
     return unsupported(high,'Arduino 5V 引脚尚未实现电气模型，请仅连接 D13 与 GND');
+  if(hasUnsupportedUnoWiring(project))
+    return unsupported(high,'其他 GPIO 已可接线，但尚未提供外接电气模型；当前仅支持 D13 与 GND，未计算负载。');
   if(!touches('d13')||!touches('gnd'))
     return unsupported(high,'D13 和 GND 必须分别连接外部负载，不能推断未接线时的电流');
   if(project.parts.some(p=>p.kind==='battery'))

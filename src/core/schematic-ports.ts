@@ -4,6 +4,7 @@ import type { SchematicComponent, SchematicDiagram, SchematicTerminal } from './
 export const PORT_MAX_DEVICES=8;
 export const PORT_MAX_NETS=10;
 export const PORT_MAX_CROSSINGS=64;
+export const PORT_MAX_TRACKS=64;
 const FIRST=80,PIN_TOP=150,PIN_GAP=38,RAIL_TOP=300,RAIL_GAP=44;
 // Keep independent tracks, sufficient clearance for the 10px bridge and
 // a fixed label corridor before the innermost pin. Two-pin devices need
@@ -23,7 +24,8 @@ export function portSchematic(diagram:SchematicDiagram):PortLayout|null {
  const {components,nets}=diagram;
  if(!components.length||components.length>PORT_MAX_DEVICES||!nets.length||
     nets.length>PORT_MAX_NETS||
-    !components.some(c=>c.terminals.length===3))return null;
+    components.reduce((n,c)=>n+c.terminals.length,0)>PORT_MAX_TRACKS||
+    !components.some(c=>c.terminals.length>=3))return null;
  const known=new Map(nets.map(n=>[n.id,n]));
  if(known.size!==nets.length||new Set(components.map(c=>c.id)).size!==components.length)return null;
  const members=new Map(nets.map(n=>[n.id,[] as PortTrack[]]));
@@ -32,7 +34,7 @@ export function portSchematic(diagram:SchematicDiagram):PortLayout|null {
  let unused=0,nextBase=FIRST;
  for(const component of sorted){
   const ids=Object.keys(pins[component.kind]);
-  if(component.kind==='breadboard'||ids.length<2||ids.length>3||component.terminals.length!==ids.length)return null;
+  if(component.kind==='breadboard'||ids.length<2||ids.length>(component.kind==='arduino'?22:3)||component.terminals.length!==ids.length)return null;
   const base=nextBase,columnWidth=INNER_TRACK+(ids.length-1)*TRACK_GAP+COLUMN_GUARD;
   const tracks:PortTrack[]=[];
   for(let i=0;i<ids.length;i++){
@@ -77,7 +79,10 @@ export function portSchematic(diagram:SchematicDiagram):PortLayout|null {
   const a=order[i],b=order[i+1];
   if(cost(b,a)<cost(a,b)){order[i]=b;order[i+1]=a;}
  }
- const rails=order.map((id,i)=>({id,y:RAIL_TOP+i*RAIL_GAP,x1:80,x2:extent(id)}));
+ // Keep every rail below even a full 22-terminal Uno symbol. Small-device
+ // geometry is unchanged; the sheet expands rather than clipping NC pins.
+ const railTop=Math.max(RAIL_TOP,...devices.map(d=>d.tracks.at(-1)!.y+74));
+ const rails=order.map((id,i)=>({id,y:railTop+i*RAIL_GAP,x1:80,x2:extent(id)}));
  const byId=new Map(rails.map(r=>[r.id,r]));
  let count=0;
  for(const device of devices)for(const track of device.tracks){

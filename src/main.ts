@@ -1,4 +1,4 @@
-import { UNO_DIGITAL_PINS,unoBoardIndicators,unoBoardLevel,UNO_BOARD_LEVEL_FILL } from './core/uno-pin-layout.js';
+import { UNO_SOCKET_HIT_RADIUS, UNO_DIGITAL_PINS,unoBoardIndicators,unoBoardLevel,UNO_BOARD_LEVEL_FILL } from './core/uno-pin-layout.js';
 import { sharedSchematicDualJunctions,moveSharedSchematicDualJunction } from './core/schematic-shared-junction.js';
 import { sharedSchematicHorizontalRows,moveSharedSchematicHorizontalRow } from './core/schematic-shared-row.js';
 import { sharedSchematicApproachLanes,moveSharedSchematicApproach } from './core/schematic-shared-approach.js';
@@ -24,7 +24,7 @@ import { demo, validProject, parts, labels, pins, size, type Project, type Kind,
 import { evaluate } from './core/simulator.js';
 import { unoTimelineEnd,clampUnoTimelineTime,stepUnoTimeline } from './core/uno-timeline.js';
 import { compileUnoPreview, sampleUnoPreview, sampleUnoSerial, type UnoPreviewResult, type UnoSerialSnapshot } from './core/uno-preview.js';
-import { analyzeGpioD13, type GpioD13Analysis } from './core/gpio-d13.js';
+import { analyzeGpioD13, hasUnsupportedUnoWiring, type GpioD13Analysis } from './core/gpio-d13.js';
 import { analyzeDC, type DcAnalysis } from './core/dc-analysis.js';
 import { analyzeRC, type RcAnalysis, type RcSample } from './core/rc-transient.js';
 import { analyzeRCNetwork, type RcNetworkAnalysis } from './core/rc-network.js';
@@ -311,7 +311,7 @@ function unoPreviewMarkup():string {
    '<span>时间 <b id="uno-preview-time">'+frame.elapsedMs+' ms</b></span>'+
    '<span id="uno-stage">'+(frame.stage==='setup'?'setup 初始化':'loop 循环')+'</span><span>第 <b id="uno-cycle">'+(frame.stage==='setup'?'—':frame.cycle+1)+'</b> 轮</span></div>'+
    (frame.gpio.some(p=>p.pin!==13)?'<div class="uno-readouts" aria-label="其他数字输出">'+frame.gpio.filter(p=>p.pin!==13).map(p=>
-    '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+(!p.configured?'UNCONFIGURED':p.high?'HIGH':'LOW')+'">'+(!p.configured?'未配置':p.high?'HIGH':'LOW')+'</b></span>').join('')+'</div><small>其他引脚仅展示逻辑电平，暂不可接线或驱动负载；外部电路仍仅支持 D13。板卡小灯：灰色未配置、深色 LOW、黄色 HIGH。</small>':'')+
+    '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+(!p.configured?'UNCONFIGURED':p.high?'HIGH':'LOW')+'">'+(!p.configured?'未配置':p.high?'HIGH':'LOW')+'</b></span>').join('')+'</div><small>其他 GPIO 已可接线，逻辑电平可预览；外接负载求解仍仅支持 D13。板卡小灯：灰色未配置、深色 LOW、黄色 HIGH。</small>':'')+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
@@ -321,7 +321,7 @@ function unoPreviewMarkup():string {
    '<small>按毫秒定位；事件按钮跳转至初始化、GPIO 写入、串口输出或循环边界。</small>'+
    '<small>初始化 '+unoPreview.setupDurationMs+'ms · 循环周期 '+unoPreview.periodMs+'ms · '+unoPreview.statementCount+
      ' 条受支持语句。外接电路按电气连接计算，非完整 AVR/GPIO 硬件仿真。</small>'+
-   (unoPreview.d13Configured?'<section id="gpio-external-status" class="gpio-external-status" aria-label="D13 外接 LED 仿真">'+gpioSummaryMarkup()+'</section>':'')+
+   ((unoPreview.d13Configured||hasUnsupportedUnoWiring(project))?'<section id="gpio-external-status" class="gpio-external-status" aria-label="D13 外接 LED 仿真">'+gpioSummaryMarkup()+'</section>':'')+
    unoSerialMarkup()+'</section>';
 }
 function syncUnoBoardReadouts(frame:readonly {pin:number;configured:boolean;high:boolean}[]){
@@ -335,7 +335,7 @@ function refreshUnoPreview(){
  if(!unoPreview?.ok)return;
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return;
- lastGpio=frame.d13Configured?analyzeGpioD13(project,frame.high):null;
+ lastGpio=frame.d13Configured||hasUnsupportedUnoWiring(project)?analyzeGpioD13(project,frame.high):null;
  const label=app.querySelector<HTMLElement>('#uno-level');
  if(label){label.textContent=!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW';label.dataset.level=!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW';}
  for(const pin of frame.gpio){
@@ -495,8 +495,8 @@ function canvas(){
       .filter(([name])=>!board||(name!=='plus'&&name!=='minus'))
       .map(([name,p])=>{
         const inserted=insertedPins.has(c.id+'::'+name);
-        return '<circle class="pin-hit" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?5.25:13)+'" fill="transparent" pointer-events="all" aria-hidden="true"/>'+
-          '<circle class="pin" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?4.4:7)+'" fill="'+(board?'transparent':inserted?'#19bd89':'#e6c08a')+'" stroke="'+(inserted?'#057d62':board?'#b2c4cb':'#a58142')+'" stroke-width="'+(board?1.2:2)+'"><title>'+name+(inserted?' · 已插入':'')+'</title></circle>';
+        return '<circle class="pin-hit" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?5.25:c.kind==='arduino'?UNO_SOCKET_HIT_RADIUS:13)+'" fill="transparent" pointer-events="all" aria-hidden="true"/>'+
+          '<circle class="pin" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?4.4:c.kind==='arduino'?4:7)+'" fill="'+(board?'transparent':inserted?'#19bd89':'#e6c08a')+'" stroke="'+(inserted?'#057d62':board?'#b2c4cb':'#a58142')+'" stroke-width="'+(board?1.2:2)+'"><title>'+name+(inserted?' · 已插入':'')+'</title></circle>';
       }).join('');
     const layerClass=socketsOnly?'breadboard-sockets':'item '+(selectedIds.has(c.id)?'selected':'');
     const accessibility=socketsOnly?'':' tabindex="0" role="button" aria-label="'+
@@ -899,7 +899,7 @@ function side(){
  if(selectedIds.size>1&&!showCode)return '<h2>已选中 '+selectedIds.size+' 个元件</h2><div class="field"><p>拖动任意已选中元件可整体移动，所有引脚接线会自动跟随。</p><p>按住 Shift 单击添加或移除选中；在空白画布拖动可框选。</p><button data-action="rotate">分别旋转 90°</button><button data-action="delete">删除所选元件</button><button data-action="parts">取消选择</button></div>';
  const chosenWire=project.wires.find(w=>w.id===selection);
  if(chosenWire&&!showCode)return '<h2>导线属性</h2><div class="field"><p>起点：'+escape(chosenWire.from.componentId)+' / '+escape(chosenWire.from.pinId)+'</p><p>终点：'+escape(chosenWire.to.componentId)+' / '+escape(chosenWire.to.pinId)+'</p><label for="wire-color">导线颜色</label><input id="wire-color" type="color" value="'+chosenWire.color+'"/><p>折点 '+(chosenWire.bends?.length??0)+' 个。拖横线可上下平移，拖竖线可左右平移，线段两端仍接在真实引脚上；双击导线添加折点，圆形折点手柄可拖动，靠近原引脚、其他折点或网格时使用带滞回的屏幕像素吸附。</p><button data-action="wire-flip-direction" aria-label="切换已选导线的正交走线方向">↳ '+(chosenWire.routing?('走线：'+(chosenWire.routing==='horizontal'?'横向优先':'纵向优先')+' · 点击切换'):'改为直角走线 · 横向优先')+'</button><button data-action="wire-add-bend">＋ 添加折点</button><button data-action="wire-reset-bends">清除手动折点</button><p>编辑颜色和折点均不改变电气连接。交叉位置可重复点击或按住 Alt 点击切换候选导线。</p><button data-action="delete">删除导线</button><button data-action="parts">返回元件库</button></div>';
- if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序；仅 D13 可按接线驱动外部 LED。串口支持字面量输出（不可与 D0/D1 输出并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
+ if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序；全部数字 GPIO 可接线；现阶段仅 D13 可按接线驱动外部 LED。串口支持字面量输出（不可与 D0/D1 输出并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
  const c=project.parts.find(p=>p.id===selection);
  const ledReading=c?.kind==='led'?lastAnalysis?.leds[c.id]:null;
  const meterReading=c?.kind==='multimeter'?lastAnalysis?.meters[c.id]:null;
@@ -1492,7 +1492,7 @@ function renderImpl(){
  schematicComponentDrag.cancel();
  schematicBendDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
- lastGpio=gpioFrame?.d13Configured?analyzeGpioD13(project,gpioFrame.high):null;
+ lastGpio=gpioFrame&&(gpioFrame.d13Configured||hasUnsupportedUnoWiring(project))?analyzeGpioD13(project,gpioFrame.high):null;
  lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project):null;
  const numberOfCapacitors=project.parts.filter(p=>p.kind==='capacitor').length;
  lastTransient=isRunning&&simulationMode==='rc'&&numberOfCapacitors<=1?analyzeRC(project):null;

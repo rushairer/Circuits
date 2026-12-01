@@ -45,8 +45,8 @@ test('switch art follows physical contact state, while separate lead identities 
 test('demo exported SVG keeps existing external routing and exact terminal anchors',()=>{
  const p=demo(),before=structuredClone(p),d=createSchematic(p),svg=schematicSvg(d);
  assert.equal((svg.match(/class="sch-link"/g)||[]).length,6);
- assert.equal((svg.match(/class="sch-pin-lead"/g)||[]).length,9);
- assert.equal((svg.match(/class="sch-terminal"/g)||[]).length,9);
+ assert.equal((svg.match(/class="sch-pin-lead"/g)||[]).length,28);
+ assert.equal((svg.match(/class="sch-terminal"/g)||[]).length,28);
  assert.doesNotMatch(svg,/<script\b|<foreignObject\b/);
  assert.deepEqual(p,before);
 });

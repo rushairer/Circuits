@@ -1408,7 +1408,7 @@ test('Arduino setup timing is one-time and updates phase, GPIO and serial when s
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
 
-test('Arduino non-D13 outputs update independently and remain logic-only',async({page})=>{
+test('Arduino non-D13 outputs update independently with wireable sockets and logic-only preview',async({page})=>{
  await page.goto('/');
  await page.locator('button[data-action="code"]').click();
  await page.locator('#code').fill('void setup(){pinMode(6,OUTPUT);digitalWrite(6,HIGH);delay(5);pinMode(A0,OUTPUT);digitalWrite(A0,HIGH);delay(7);}'+
@@ -1419,7 +1419,7 @@ test('Arduino non-D13 outputs update independently and remain logic-only',async(
  const board=page.locator('.item[data-part="a1"]');
  const bd6=board.locator('[data-uno-board-pin="6"]'),ba0=board.locator('[data-uno-board-pin="14"]');
  await expect(board.locator('[data-uno-board-pin]')).toHaveCount(20);
- await expect(board.locator('.pin')).toHaveCount(3);
+ await expect(board.locator('.pin')).toHaveCount(22);
  await expect(board.locator('[data-uno-board-readouts]')).toHaveAttribute('pointer-events','none');
  await expect(bd6).toHaveAttribute('data-level','HIGH');
  await expect(ba0).toHaveAttribute('data-level','UNCONFIGURED');
@@ -1427,7 +1427,7 @@ test('Arduino non-D13 outputs update independently and remain logic-only',async(
  await expect(d6).toHaveText('HIGH');await expect(a0).toHaveText('未配置');
  await expect(page.locator('#uno-level')).toHaveText('未配置');
  await expect(page.locator('#gpio-external-status')).toHaveCount(0);
- await expect(page.locator('#uno-preview')).toContainText('暂不可接线或驱动负载');
+ await expect(page.locator('#uno-preview')).toContainText('外接负载求解仍仅支持 D13');
  await next.click();await expect(exact).toHaveValue('5');await expect(a0).toHaveText('HIGH');
  await next.click();await expect(exact).toHaveValue('12');
  await next.click();await expect(exact).toHaveValue('15');await expect(d6).toHaveText('LOW');await expect(a0).toHaveText('HIGH');
@@ -1442,4 +1442,43 @@ test('Arduino non-D13 outputs update independently and remain logic-only',async(
  await expect(bd6).toHaveAttribute('data-level','UNCONFIGURED');
  await expect(ba0).toHaveAttribute('data-level','UNCONFIGURED');
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});
+
+test('new Uno GPIO socket connects a real wire and exposes unsupported load diagnostics',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await read();
+ const board=page.locator('.item[data-part="a1"]');
+ await expect(board.locator('.pin')).toHaveCount(22);
+ for(const pin of ['d6','a0','d13']){
+  const socket=board.locator('.pin[data-pin="'+pin+'"]');
+  const hit=await socket.evaluate(el=>{
+   const r=el.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+   return target?.getAttribute('data-pin');
+  });
+  expect(hit).toBe(pin);
+ }
+ await board.locator('.pin[data-pin="d6"]').click();
+ await page.locator('.item[data-part="r1"] .pin[data-pin="a"]').click();
+ const after=await read();
+ expect(after.wires).toHaveLength(before.wires.length+1);
+ expect(after.wires.at(-1).from).toEqual({componentId:'a1',pinId:'d6'});
+ expect(after.wires.at(-1).to).toEqual({componentId:'r1',pinId:'a'});
+ await page.locator('#tab-schematic').click();
+ const svg=page.locator('.schematic-svg');
+ const net=await svg.locator('[data-terminal="r1::a"]').getAttribute('data-schematic-net');
+ expect(net).not.toBe('NC');
+ await expect(svg.locator('[data-terminal="a1::d6"]')).toHaveAttribute('data-schematic-net',net!);
+ await expect(svg.locator('[data-terminal="a1::a0"]')).toHaveAttribute('data-schematic-net','NC');
+ await page.locator('#tab-circuit').click();
+ await page.locator('.topbar [data-action="undo"]').click();expect(await read()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await read()).toEqual(after);
+ await page.reload();expect(await read()).toEqual(after);
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('#code').fill('void setup(){pinMode(6,OUTPUT);}void loop(){digitalWrite(6,HIGH);delay(10);digitalWrite(6,LOW);delay(10);}');
+ await page.locator('[data-action="uno-preview-run"]').click();
+ await expect(page.locator('[data-uno-gpio="6"]')).toHaveText('HIGH');
+ await expect(page.locator('#gpio-external-status')).toContainText('尚未提供外接电气模型');
+ await expect(page.locator('[data-gpio-glow]')).toHaveAttribute('opacity','0');
 });

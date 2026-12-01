@@ -12,12 +12,12 @@ test('manual positions are independent of circuit geometry, exact net IDs and ex
  const manual=enableManualSchematic(original,diagram),layout=createSchematic(manual);
  assert.equal(layout.manualLayout,true);
  assert.equal(validProject(manual),true);
- const moved=moveSchematicComponent(manual,layout,'r1',{x:1000,y:600});
+ const moved=moveSchematicComponent(manual,layout,'r1',{x:1000,y:750});
  assert.ok(moved);
  const result=createSchematic(moved);
  assert.equal(result.manualLayout,true);
  const resistor=result.components.find(c=>c.id==='r1');
- assert.equal(resistor.x,1000);assert.equal(resistor.y,600);
+ assert.equal(resistor.x,1000);assert.equal(resistor.y,750);
  const strip=p=>p.parts.map(({schematicPosition,...part})=>part);
  assert.deepEqual(strip(moved),original.parts);
  assert.deepEqual(moved.wires,original.wires);
@@ -46,7 +46,7 @@ test('manual layout rejects collisions and invalid positions, resolves imported 
  for(const a of resolved.components)for(const b of resolved.components)if(a!==b)
   assert.ok(a.x>=b.x+b.width+18||b.x>=a.x+a.width+18||a.y>=b.y+b.height+18||b.y>=a.y+a.height+18);
  assert.equal(new Set(resolved.components.map(c=>c.x+':'+c.y)).size,resolved.components.length);
- imported.parts.find(p=>p.id==='r1').schematicPosition={x:1000,y:600,id:'spoof',width:0};
+ imported.parts.find(p=>p.id==='r1').schematicPosition={x:1000,y:750,id:'spoof',width:0};
  const sanitized=createSchematic(imported).components.find(c=>c.id==='r1');
  assert.equal(sanitized.width,405);assert.equal(sanitized.id,'r1');
  imported.parts.find(p=>p.id==='r1').schematicPosition.x=-1;
@@ -56,7 +56,7 @@ test('manual layout rejects collisions and invalid positions, resolves imported 
 test('manual drag reprojects captured netlist without changing it and matches committed route markup',()=>{
  const original=demo(),manual=enableManualSchematic(original,createSchematic(original));
  const captured=createSchematic(manual),snapshot=structuredClone(captured);
- const moved=moveSchematicComponent(manual,captured,'r1',{x:1000,y:600});
+ const moved=moveSchematicComponent(manual,captured,'r1',{x:1000,y:750});
  assert.ok(moved);
  const preview=manualSchematic(moved,captured),committed=createSchematic(moved);
  assert.deepEqual(captured,snapshot);
