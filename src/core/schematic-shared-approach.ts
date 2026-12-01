@@ -1,3 +1,4 @@
+import { preservesSharedSchematicRoutes,sameSharedSchematicMembers } from './schematic-shared-transaction.js';
 import type { Project } from '../model.js';
 import type { SchematicDiagram } from './schematic.js';
 import { manualSchematic } from './schematic-layout.js';
@@ -101,13 +102,14 @@ export function moveSharedSchematicApproach(project:Project,diagram:SchematicDia
   return {...p,schematicBends:[...(p.schematicBends??[]).filter(b=>!edits.has(b.pinId)),...edits.values()]};
  })};
  const after=routeManualSchematic(manualSchematic(next,diagram));
- if(after.unroutedNetIds.some(n=>!before.unroutedNetIds.includes(n)))return null;
+ const expected=new Map<ManualPath,Point[]>();
  for(const path of group.members){
-  const updated=after.paths.find(p=>p.netId===netId&&p.componentId===path.componentId&&p.pinId===path.pinId);
   const [lane,end,label]=path.points.slice(-3);
-  const expected=[...path.points.slice(0,-3),{x:newX,y:lane.y},{x:newX,y:end.y},label];
-  if(!updated||updated.points.length!==expected.length||!expected.every((p,i)=>same(p,updated.points[i])))return null;
+  expected.set(path,[...path.points.slice(0,-3),{x:newX,y:lane.y},{x:newX,y:end.y},label]);
  }
+ if(!preservesSharedSchematicRoutes(before,after,expected))return null;
+ const moved=sharedSchematicApproachLanes(after.paths,netId).find(l=>l.x===newX);
+ if(!moved||!sameSharedSchematicMembers(group.members,moved.members))return null;
  return next;
 }
 

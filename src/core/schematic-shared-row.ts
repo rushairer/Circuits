@@ -1,3 +1,4 @@
+import { preservesSharedSchematicRoutes,sameSharedSchematicMembers } from './schematic-shared-transaction.js';
 import type { Project } from '../model.js';
 import type { SchematicDiagram } from './schematic.js';
 import { manualSchematic } from './schematic-layout.js';
@@ -7,7 +8,6 @@ type Point={x:number;y:number};
 type Bend=NonNullable<Project['parts'][number]['schematicBends']>[number];
 type Row={y:number;members:ManualPath[]};
 const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y;
-const equal=(a:readonly Point[],b:readonly Point[])=>a.length===b.length&&a.every((p,i)=>same(p,b[i]));
 const horizontalOverlap=(a:Point,b:Point,c:Point,d:Point)=>a.y===b.y&&c.y===d.y&&a.y===c.y&&
  Math.max(Math.min(a.x,b.x),Math.min(c.x,d.x))<Math.min(Math.max(a.x,b.x),Math.max(c.x,d.x));
 
@@ -128,12 +128,8 @@ export function moveSharedSchematicHorizontalRow(project:Project,diagram:Schemat
   return edits?{...p,schematicBends:[...(p.schematicBends??[]).filter(b=>!edits.has(b.pinId)),...edits.values()]}:p;
  })};
  const after=routeManualSchematic(manualSchematic(next,diagram));
- if(after.unroutedNetIds.some(n=>!before.unroutedNetIds.includes(n))||after.paths.length!==before.paths.length)return null;
- for(const path of before.paths){
-  const updated=after.paths.find(p=>p.netId===path.netId&&p.componentId===path.componentId&&p.pinId===path.pinId);
-  if(!updated||!equal(updated.points,expected.get(path)??path.points))return null;
- }
+ if(!preservesSharedSchematicRoutes(before,after,expected))return null;
  const moved=sharedSchematicHorizontalRows(after.paths,netId).find(r=>r.y===newY);
- if(!moved||moved.members.length!==group.members.length||moved.members.some(p=>!group.members.some(q=>p.componentId===q.componentId&&p.pinId===q.pinId)))return null;
+ if(!moved||!sameSharedSchematicMembers(group.members,moved.members))return null;
  return next;
 }
