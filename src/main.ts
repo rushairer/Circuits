@@ -1,3 +1,4 @@
+import { UNO_DIGITAL_PINS,unoBoardIndicators,unoBoardLevel,UNO_BOARD_LEVEL_FILL } from './core/uno-pin-layout.js';
 import { sharedSchematicDualJunctions,moveSharedSchematicDualJunction } from './core/schematic-shared-junction.js';
 import { sharedSchematicHorizontalRows,moveSharedSchematicHorizontalRow } from './core/schematic-shared-row.js';
 import { sharedSchematicApproachLanes,moveSharedSchematicApproach } from './core/schematic-shared-approach.js';
@@ -310,7 +311,7 @@ function unoPreviewMarkup():string {
    '<span>时间 <b id="uno-preview-time">'+frame.elapsedMs+' ms</b></span>'+
    '<span id="uno-stage">'+(frame.stage==='setup'?'setup 初始化':'loop 循环')+'</span><span>第 <b id="uno-cycle">'+(frame.stage==='setup'?'—':frame.cycle+1)+'</b> 轮</span></div>'+
    (frame.gpio.some(p=>p.pin!==13)?'<div class="uno-readouts" aria-label="其他数字输出">'+frame.gpio.filter(p=>p.pin!==13).map(p=>
-    '<span>'+(p.pin<14?'D'+p.pin:'A'+(p.pin-14))+' <b data-uno-gpio="'+p.pin+'" data-level="'+(!p.configured?'UNCONFIGURED':p.high?'HIGH':'LOW')+'">'+(!p.configured?'未配置':p.high?'HIGH':'LOW')+'</b></span>').join('')+'</div><small>其他引脚仅展示逻辑电平，暂不可接线或驱动负载；外部电路仍仅支持 D13。</small>':'')+
+    '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+(!p.configured?'UNCONFIGURED':p.high?'HIGH':'LOW')+'">'+(!p.configured?'未配置':p.high?'HIGH':'LOW')+'</b></span>').join('')+'</div><small>其他引脚仅展示逻辑电平，暂不可接线或驱动负载；外部电路仍仅支持 D13。板卡小灯：灰色未配置、深色 LOW、黄色 HIGH。</small>':'')+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
@@ -322,6 +323,13 @@ function unoPreviewMarkup():string {
      ' 条受支持语句。外接电路按电气连接计算，非完整 AVR/GPIO 硬件仿真。</small>'+
    (unoPreview.d13Configured?'<section id="gpio-external-status" class="gpio-external-status" aria-label="D13 外接 LED 仿真">'+gpioSummaryMarkup()+'</section>':'')+
    unoSerialMarkup()+'</section>';
+}
+function syncUnoBoardReadouts(frame:readonly {pin:number;configured:boolean;high:boolean}[]){
+ app.querySelectorAll<SVGCircleElement>('.item[data-part] [data-uno-board-pin]').forEach(el=>{
+   const level=unoBoardLevel(frame,Number(el.getAttribute('data-uno-board-pin')));
+   el.setAttribute('data-level',level);
+   el.setAttribute('fill',UNO_BOARD_LEVEL_FILL[level]);
+ });
 }
 function refreshUnoPreview(){
  if(!unoPreview?.ok)return;
@@ -344,6 +352,7 @@ function refreshUnoPreview(){
  if(cycle)cycle.textContent=frame.stage==='setup'?'—':String(frame.cycle+1);
  const stage=app.querySelector<HTMLElement>('#uno-stage');
  if(stage)stage.textContent=frame.stage==='setup'?'setup 初始化':'loop 循环';
+ syncUnoBoardReadouts(frame.gpio);
  app.querySelectorAll<SVGCircleElement>('[data-uno-d13-led]').forEach(el=>
    el.setAttribute('fill',frame.high?'#ffca36':'#667f8b'));
  const serial=sampleUnoSerial(unoPreview,unoPreviewTimeMs);
@@ -396,7 +405,7 @@ function art(c:Part){
    '<text x="115" y="86" text-anchor="end" font-size="12" fill="#f3fbfc">mA · SHUNT 0.1Ω</text>'+
    '<circle cx="73" cy="115" r="27" fill="#203f4d"/><text x="73" y="124" text-anchor="middle" font-size="26" font-weight="bold" fill="#f9f8ec">A</text>';
  if(c.kind==='servo')return '<path d="M0 75H25M0 95H25M0 115H25" stroke="#bda373" stroke-width="4"/><rect x="23" y="37" width="123" height="77" rx="9" fill="#2b74aa"/><circle cx="98" cy="37" r="23" fill="#d7dde1"/><path d="M98 37V5" stroke="#f3f4f4" stroke-width="11"/>';
- if(c.kind==='arduino')return '<rect x="4" y="4" width="196" height="164" rx="12" fill="#2276aa" stroke="#125983" stroke-width="3"/><rect x="25" y="55" width="78" height="45" rx="4" fill="#263e51"/><rect x="4" y="45" width="35" height="34" rx="4" fill="#c1cfd5"/><rect x="40" y="126" width="33" height="39" rx="4" fill="#26313a"/><text x="103" y="38" fill="white" font-size="24" font-weight="bold">UNO</text><text x="90" y="122" fill="#e4f5ff" font-size="14">ARDUINO</text>'+Array.from({length:13},(_,i)=>'<rect x="'+(30+i*13)+'" y="2" width="8" height="9" fill="#243745"/>').join('')+
+ if(c.kind==='arduino')return '<rect x="4" y="4" width="196" height="164" rx="12" fill="#2276aa" stroke="#125983" stroke-width="3"/><rect x="25" y="55" width="78" height="45" rx="4" fill="#263e51"/><rect x="4" y="45" width="35" height="34" rx="4" fill="#c1cfd5"/><rect x="40" y="126" width="33" height="39" rx="4" fill="#26313a"/><text x="99" y="45" fill="white" font-size="20" font-weight="bold">UNO</text><text x="90" y="122" fill="#e4f5ff" font-size="14">ARDUINO</text>'+unoBoardIndicators(c.id!=='sample'&&unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs)?.gpio??[]:[])+
    '<circle data-uno-d13-led cx="160" cy="52" r="9" fill="'+
      (c.id!=='sample'&&unoPreview?.ok&&sampleUnoPreview(unoPreview,unoPreviewTimeMs)?.high?'#ffca36':'#667f8b')+
      '" stroke="#d6ecf3" stroke-width="2"/>'+
@@ -2111,6 +2120,7 @@ app.addEventListener('input',e=>{
    app.querySelectorAll<SVGCircleElement>('[data-gpio-glow]').forEach(el=>el.setAttribute('opacity','0'));
    const stop=app.querySelector<HTMLButtonElement>('[data-action="uno-preview-stop"]');
    if(stop)stop.disabled=true;
+   syncUnoBoardReadouts([]);
    app.querySelectorAll<SVGCircleElement>('[data-uno-d13-led]').forEach(el=>el.setAttribute('fill','#667f8b'));
    save();
  }});

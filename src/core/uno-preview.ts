@@ -1,3 +1,4 @@
+import { UNO_PIN_ALIASES,isUnoDigitalPin } from './uno-pin-layout.js';
 /**
  * Sandboxed, deterministic Arduino teaching preview (no AVR/C++ execution).
  * Static grammar only: Uno digital OUTPUT pinMode/digitalWrite, delay, bounded literal
@@ -166,7 +167,7 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  const stripped=stripComments(source);
  if(stripped===null)return fail('注释或字符串未正确闭合');
  let clean=stripped;
- const aliases=new Map<string,number>([['LED_BUILTIN',13],['A0',14],['A1',15],['A2',16],['A3',17],['A4',18],['A5',19]]);
+ const aliases=new Map<string,number>(UNO_PIN_ALIASES);
  let aliasError='';
  clean=clean.replace(/(?:^|\n)[ \t]*#define[ \t]+([A-Za-z_]\w*)[ \t]+(\d+)[ \t]*(?=\n|$)/g,
    (_whole,name:string,value:string)=>{
@@ -207,7 +208,7 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
 
  const pinNumber=(value:string):number|null=>{
    const n=/^(?:0|[1-9]\d?)$/.test(value)?Number(value):aliases.get(value);
-   return typeof n==='number'&&Number.isInteger(n)&&n>=0&&n<=19?n:null;
+   return isUnoDigitalPin(n)?n:null;
  };
  const pinArgs=(args:string)=>args.split(',').map(s=>s.trim());
  const printEvents=(items:readonly Operation[])=>{
