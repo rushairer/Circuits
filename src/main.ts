@@ -1990,7 +1990,7 @@ function handleClick(e:CanvasClick){
  case 'uno-preview-stop':resetUnoPreview();render();break;
  case 'uno-time-prev':case 'uno-time-next':
    if(unoPreview?.ok){
-     unoPreviewTimeMs=stepUnoTimeline(unoPreview,unoPreviewTimeMs,action==='uno-time-next'?1:-1);
+     unoPreviewTimeMs=stepUnoTimeline(unoPreview,unoPreviewTimeMs,a.dataset.action==='uno-time-next'?1:-1);
      refreshUnoPreview();
    }
    break;
