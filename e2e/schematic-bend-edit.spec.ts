@@ -1022,3 +1022,41 @@ test('shared horizontal T junction takes focus precedence and moves the row atom
  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
  await page.reload();expect(await saved()).toEqual(after);
 });
+
+test('shared dual-axis junction numeric edit is atomic and reversible',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(()=>{
+  const p=JSON.parse(localStorage.getItem('circuits-project')!);
+  p.parts=p.parts.slice(0,2);p.wires=p.wires.slice(0,1);
+  p.parts[0].schematicPosition={x:38,y:300};p.parts[1].schematicPosition={x:38,y:500};
+  p.parts.push({...p.parts[1],id:'r2',x:700,y:430,schematicPosition:{x:450,y:150}},
+   {...p.parts[1],id:'r3',x:700,y:600,schematicPosition:{x:38,y:700}});
+  p.wires.push({...p.wires[0],id:'w4',to:{componentId:'r3',pinId:'a'}});
+  p.parts[0].schematicBends=[{pinId:'positive',x:451,y:450,approachX:912}];
+  p.parts[1].schematicBends=[{pinId:'a',x:475,y:450,approachX:912}];
+  p.parts[3].schematicBends=[{pinId:'a',x:475,y:650,approachX:912}];
+  localStorage.removeItem('circuits:workspaces:v1');localStorage.setItem('circuits-project',JSON.stringify(p));
+ });
+ await page.reload();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await saved();
+ await page.locator('#tab-schematic').click();
+ const focus=page.locator('#schematic-net-focus');
+ const net=await focus.locator('option:not([value=""])').first().getAttribute('value');
+ expect(net).toBeTruthy();await focus.selectOption(net!);
+ const node=page.locator('#schematic-dual-junction'),x=page.locator('#schematic-dual-x'),y=page.locator('#schematic-dual-y');
+ const move=page.locator('[data-action="schematic-dual-move"]'),status=page.locator('#schematic-dual-status');
+ await expect(node).toHaveValue('912:450');
+ await x.fill('1');await y.fill('460');await move.click();await expect(status).toContainText('未修改工程');expect(await saved()).toEqual(before);
+ await x.fill('912');await y.fill('450');await move.click();await expect(status).toContainText('没有需要保存');expect(await saved()).toEqual(before);
+ await x.fill('892');await y.fill('460');await move.click();await expect(status).toContainText('已移动双轴节点');
+ await expect(node).toHaveValue('892:460');
+ const after=await saved();expect(after.wires).toEqual(before.wires);expect(after.parts[2]).toEqual(before.parts[2]);
+ expect([0,1,3].map(i=>after.parts[i].schematicBends[0].approachX)).toEqual([892,892,892]);
+ expect([0,1,3].map(i=>after.parts[i].schematicBends[0].y)).toEqual([460,460,650]);
+ await page.locator('[data-action="run"]').click();await expect(move).toBeDisabled();
+ await page.locator('[data-action="run"]').click();
+ await page.locator('#tab-circuit').click();await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(before);
+ await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(after);
+ await page.reload();expect(await saved()).toEqual(after);
+});

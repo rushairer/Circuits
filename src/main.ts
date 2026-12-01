@@ -1,3 +1,4 @@
+import { sharedSchematicDualJunctions,moveSharedSchematicDualJunction } from './core/schematic-shared-junction.js';
 import { sharedSchematicHorizontalRows,moveSharedSchematicHorizontalRow } from './core/schematic-shared-row.js';
 import { sharedSchematicApproachLanes,moveSharedSchematicApproach } from './core/schematic-shared-approach.js';
 import { routeManualSchematic } from './core/schematic-manual-routing.js';
@@ -1108,9 +1109,10 @@ function syncSharedSchematicApproach(focus:string){
  if(!root)return;
  const diagram=createSchematic(project);
  if(!diagram.ok||!diagram.manualLayout||!focus){root.innerHTML='';return;}
- const paths=routeManualSchematic(diagram).paths;
+ const routing=routeManualSchematic(diagram),paths=routing.paths;
  const lanes=sharedSchematicApproachLanes(paths,focus);
  const rows=sharedSchematicHorizontalRows(paths,focus);
+ const junctions=sharedSchematicDualJunctions(routing,focus);
  const locked=isRunning||Boolean(unoPreview?.ok);
  root.innerHTML='<h2>共享网络走线</h2><div class="field"><p>'+escape(focus)+' · '+lanes.length+' 条可联动的末端垂直通道</p>'+
   (lanes.length?'<p>拖动原理图中的共享通道长条手柄或带圆环的 T 形连接节点（仅左右移动），也可输入新 X 坐标，同时调整使用同一通道的引脚。仅在所有路径均可安全布线时保存，不改变实际连接或原有折点。</p>'+
@@ -1125,7 +1127,13 @@ function syncSharedSchematicApproach(focus:string){
    rows.map(r=>'<option value="'+r.y+'">Y '+r.y+' · '+r.members.length+' 个引脚</option>').join('')+
    '</select><label for="schematic-shared-y">新 Y 坐标</label><input id="schematic-shared-y" type="number" step="1" min="89" max="20500"/>'+
    '<button type="button" data-action="schematic-shared-row-move">平移共享水平通道</button></fieldset>':'')+
-  '<p id="schematic-shared-row-status" role="status"></p></div>';
+  '<p id="schematic-shared-row-status" role="status"></p></div>'+
+  (junctions.length?'<div class="field"><h3>双轴连接节点</h3><p>同时调整共享水平及垂直通道；仅在两组线路均能安全移动且节点关系保持时保存。</p>'+
+   '<fieldset '+(locked?'disabled':'')+'><label for="schematic-dual-junction">当前节点</label><select id="schematic-dual-junction">'+
+   junctions.map(j=>'<option value="'+j.point.x+':'+j.point.y+'">'+j.point.x+', '+j.point.y+' · '+j.lane.members.length+' 个引脚</option>').join('')+
+   '</select><label for="schematic-dual-x">新 X 坐标</label><input id="schematic-dual-x" type="number" step="1" min="0" max="8500"/>'+
+   '<label for="schematic-dual-y">新 Y 坐标</label><input id="schematic-dual-y" type="number" step="1" min="89" max="20500"/>'+
+   '<button type="button" data-action="schematic-dual-move">移动双轴节点</button></fieldset><p id="schematic-dual-status" role="status"></p></div>':'');
 }
 function applySharedSchematicApproach(){
  if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return;
@@ -1153,15 +1161,30 @@ function applySharedSchematicHorizontalRow(){
  if(next===project){status.textContent='没有需要保存的修改。';return;}
  commitSharedSchematicApproach(next,true);
 }
-function commitSharedSchematicApproach(next:Project,horizontal=false){
+function applySharedSchematicDualJunction(){
+ if(workspaceView!=='schematic'||isRunning||unoPreview?.ok)return;
+ const diagram=createSchematic(project);
+ const focus=app.querySelector<HTMLSelectElement>('#schematic-net-focus')?.value;
+ const node=app.querySelector<HTMLSelectElement>('#schematic-dual-junction');
+ const x=app.querySelector<HTMLInputElement>('#schematic-dual-x');
+ const y=app.querySelector<HTMLInputElement>('#schematic-dual-y');
+ const status=app.querySelector<HTMLElement>('#schematic-dual-status');
+ if(!diagram.ok||!focus||!node||!x||!y||!status)return;
+ const [oldX,oldY]=node.value.split(':').map(Number);
+ const next=x.value.trim()&&y.value.trim()?moveSharedSchematicDualJunction(project,diagram,focus,{x:oldX,y:oldY},{x:Number(x.value),y:Number(y.value)}):null;
+ if(!next){status.textContent='无法安全联动，未修改工程。';return;}
+ if(next===project){status.textContent='没有需要保存的修改。';return;}
+ commitSharedSchematicApproach(next,false,true);
+}
+function commitSharedSchematicApproach(next:Project,horizontal=false,dual=false){
  if(next===project)return;
  const scroll=app.querySelector<HTMLElement>('.schematic-scroll');
  const left=scroll?.scrollLeft??0,top=scroll?.scrollTop??0;
  const before=copy();project=next;commitVisualEdit(before);
  const current=app.querySelector<HTMLElement>('.schematic-scroll');
  if(current){current.scrollLeft=left;current.scrollTop=top;}
- const message=app.querySelector<HTMLElement>(horizontal?'#schematic-shared-row-status':'#schematic-shared-status');
- if(message)message.textContent=horizontal?'已平移共享水平通道，可在电路视图撤销。':'已平移共享通道，可在电路视图撤销。';
+ const message=app.querySelector<HTMLElement>(dual?'#schematic-dual-status':horizontal?'#schematic-shared-row-status':'#schematic-shared-status');
+ if(message)message.textContent=dual?'已移动双轴节点，可在电路视图撤销。':horizontal?'已平移共享水平通道，可在电路视图撤销。':'已平移共享通道，可在电路视图撤销。';
 }
 /** Use the same atomic validator and visual history as the numeric editor. */
 function prepareSharedSchematicDrag(net:string,coordinate:number,horizontal=false){
@@ -1839,6 +1862,7 @@ function handleClick(e:CanvasClick){
  case 'schematic-bend-apply':applySchematicBend(false);break;
  case 'schematic-shared-move':applySharedSchematicApproach();break;
  case 'schematic-shared-row-move':applySharedSchematicHorizontalRow();break;
+ case 'schematic-dual-move':applySharedSchematicDualJunction();break;
  case 'schematic-bend-reset':applySchematicBend(true);break;
  case 'schematic-approach-reset':applySchematicBend(false,false,true);break;
  case 'schematic-bend-via':applySchematicBend(false,true);break;
