@@ -335,3 +335,24 @@ test('serial digitalRead rejects unsupported grammar and ambiguous same-time wri
   assert.equal(compileUnoPreview(setup+'void loop(){'+body+'}').ok,false,body);
  assert.equal(compileUnoPreview('void setup(){pinMode(2,INPUT);Serial.begin(9600);Serial.println(digitalRead(2));}void loop(){delay(1);}').ok,false);
 });
+
+test('fixed input branch validates aliases, setup timing and both possible output states',()=>{
+ const source='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(13,OUTPUT);delay(5);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(LED_BUILTIN,HIGH);}else{digitalWrite(13,LOW);}delay(10);}';
+ assert.equal(compileUnoPreview(source).ok,false);
+ const calls=[];
+ const result=compileUnoPreview(source,(f,pin)=>{calls.push([f.elapsedMs,pin,f.high,f.gpio.find(p=>p.pin===13).high]);return 'LOW';});
+ assert.ok(result.ok,result.reason);
+ assert.deepEqual(calls,[[5,14,false,false],[5,14,true,true]]);
+ assert.deepEqual(result.inputBranch,{inputPin:14,outputPin:13,inputHigh:false});
+ assert.equal(sampleUnoPreview(result,4).high,false);
+ for(const time of [5,14,15,25,1000])assert.equal(sampleUnoPreview(result,time).high,true);
+ assert.equal(sampleUnoPreview(compileUnoPreview(source,()=> 'HIGH'),5).high,false);
+ assert.equal(compileUnoPreview(source,f=>f.high?'HIGH':'LOW').ok,false);
+ assert.equal(compileUnoPreview(source,()=>null).ok,false);
+});
+test('bounded branch rejects different target pins, non-inputs, equal branches and extra loop operations',()=>{
+ const prefix='void setup(){pinMode(A0,INPUT);pinMode(6,OUTPUT);pinMode(7,OUTPUT);}void loop(){';
+ const branch='if(digitalRead(A0)==HIGH){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);';
+ for(const body of [branch.replace('digitalWrite(6,LOW)','digitalWrite(7,LOW)'),branch.replace('digitalRead(A0)','digitalRead(6)'),branch.replace('digitalWrite(6,LOW)','digitalWrite(6,HIGH)'),branch+'delay(1);',branch.replace('delay(10)','delay(0)'),branch.replace('==HIGH','!=HIGH')])
+  assert.equal(compileUnoPreview(prefix+body+'}',()=> 'HIGH').ok,false,body);
+});

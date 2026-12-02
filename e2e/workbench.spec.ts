@@ -1674,3 +1674,28 @@ test('serial digitalRead uses circuit input at each loop event and clears on sto
  await expect(log).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+test('fixed input branch drives a wired LED for open and closed switch snapshots',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'sw',kind:'switch',x:400,y:100,rotation:0,closed:false},
+  {id:'r1',kind:'resistor',x:400,y:300,rotation:0,value:330},{id:'l1',kind:'led',x:650,y:300,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','uno','a0','sw','a'),wire('w2','sw','b','uno','gnd'),wire('w3','uno','d6','r1','a'),wire('w4','r1','b','l1','anode'),wire('w5','l1','cathode','uno','gnd')];
+ const code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ for(const closed of [false,true]){
+  parts[1].closed=closed;
+  await page.locator('#file').setInputFiles({name:'input-branch.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Input branch',parts,wires,code}))});
+  const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+  await page.locator('button[data-action="code"]').click();
+  await page.locator('[data-action="uno-preview-run"]').click();
+  await expect(page.locator('#uno-input-branch')).toContainText(closed?'LOW':'HIGH');
+  await expect(page.locator('[data-uno-gpio="6"]')).toHaveText(closed?'HIGH':'LOW');
+  await expect(page.locator('[data-gpio-glow="l1"]')).toHaveAttribute('opacity',closed?'0.28':'0');
+  await page.locator('[data-action="uno-time-next"]').click();
+  await expect(page.locator('[data-gpio-glow="l1"]')).toHaveAttribute('opacity',closed?'0.28':'0');
+  await page.locator('[data-action="uno-preview-stop"]').click();
+  await expect(page.locator('#uno-input-branch')).toHaveCount(0);
+  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+  await page.locator('button[data-action="code"]').first().click();
+ }
+});

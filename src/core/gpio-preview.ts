@@ -1,7 +1,7 @@
 import type { Project } from '../model.js';
 import { analyzeGpioD13, hasUnsupportedUnoWiring } from './gpio-d13.js';
 import { analyzeGpioOutputs, type GpioOutputAnalysis } from './gpio-output.js';
-import { sampleUnoPreview, sampleUnoSerial, type UnoPreviewFrame, type UnoPreviewResult } from './uno-preview.js';
+import { compileUnoPreview, sampleUnoPreview, sampleUnoSerial, type UnoPreviewFrame, type UnoPreviewResult } from './uno-preview.js';
 
 /** Show the external snapshot even before a wired D13 becomes an output. */
 export function hasUnoExternalWiring(project:Project):boolean {
@@ -53,5 +53,15 @@ export function sampleUnoSerialWithInputs(project:Project,result:UnoPreviewResul
   if(level==='HIGH')return '1';
   if(level==='LOW')return '0';
   return level?'['+level+']':'[UNWIRED]';
+ });
+}
+
+/** Resolve a supported input branch through actual DC snapshots before
+ * constructing the fixed timeline. No user source is evaluated as JS. */
+export function compileUnoCircuitPreview(project:Project):UnoPreviewResult {
+ return compileUnoPreview(project.code,(frame,pin)=>{
+  const analysis=analyzeUnoGpioPreview(project,frame);
+  const level=analysis?.ok?analysis.inputLevels?.[pin]:undefined;
+  return level==='HIGH'||level==='LOW'?level:null;
  });
 }

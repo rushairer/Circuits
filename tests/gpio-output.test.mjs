@@ -298,3 +298,30 @@ test('serial digitalRead uses real input voltages at event time, not the cursor 
  assert.deepEqual(sampleUnoSerialWithInputs(p,r,20).lines.map(l=>l.text),['1','0','0','[UNWIRED]','1']);
  assert.deepEqual(p,before);
 });
+
+test('independent pull-up switch controls a real LED through a fixed input branch',async()=>{
+ const {compileUnoCircuitPreview,analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();p.parts.push({...part('sw','switch'),closed:false});branch(p,'d6','1',330);
+ connect(p,'uno','a0','sw','a');connect(p,'sw','b','uno','gnd');
+ p.code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ for(const closed of [false,true]){
+  p.parts.find(x=>x.id==='sw').closed=closed;
+  const before=structuredClone(p),r=compileUnoCircuitPreview(p);
+  assert.ok(r.ok,r.reason);assert.equal(r.inputBranch.inputHigh,!closed);
+  for(const time of [0,9,10,100]){
+   const f=sampleUnoPreview(r,time),a=analyzeUnoGpioPreview(p,f);
+   assert.ok(a.ok,a.reason);assert.equal(a.inputLevels[14],closed?'LOW':'HIGH');
+   assert.equal(a.leds.l1.lit,closed);
+  }
+  assert.deepEqual(p,before);
+ }
+});
+test('branch refuses feedback and unresolved input instead of inventing an output timeline',async()=>{
+ const {compileUnoCircuitPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const p=project();
+ p.code='void setup(){pinMode(A0,INPUT);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==HIGH){digitalWrite(6,LOW);}else{digitalWrite(6,HIGH);}delay(10);}';
+ assert.equal(compileUnoCircuitPreview(p).ok,false);
+ connect(p,'uno','a0','uno','d6');
+ assert.equal(compileUnoCircuitPreview(p).ok,false);
+});

@@ -1,10 +1,11 @@
 import { UNO_PIN_ALIASES,isUnoDigitalPin } from './uno-pin-layout.js';
+import { parseUnoInputBranch, stableUnoInput } from './uno-conditional.js';
 /**
  * Sandboxed, deterministic Arduino teaching preview (no AVR/C++ execution).
  * Static grammar only: fixed setup OUTPUT/INPUT/INPUT_PULLUP pinMode, output digitalWrite, delay, bounded literal
  * Serial.begin/print/println, loop-only serial digitalRead and simple static for loops.
  * No eval, variable expressions, user I/O, timers, dynamic imports, general control flow,
- * input-dependent writes, PWM/ADC or external libraries.
+ * except a single fixed input branch proven stable under either output state; no PWM/ADC or external libraries.
  */
 export interface UnoLevelEvent {offsetMs:number;high:boolean}
 export interface UnoPinTimeline {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configuredAtMs:number;initialHigh:boolean;setupEvents:UnoLevelEvent[];events:UnoLevelEvent[]}
@@ -16,7 +17,7 @@ export type UnoPreviewResult =
     setupDurationMs:number;setupEvents:readonly UnoLevelEvent[];
     d13ConfiguredAtMs:number|null;serialStartedAtMs:number|null;
     setupSerial:readonly UnoSerialEvent[];loopSerial:readonly UnoSerialEvent[];
-    statementCount:number}
+    statementCount:number;inputBranch?:{inputPin:number;outputPin:number;inputHigh:boolean}}
  | {ok:false;reason:string};
 export interface UnoPreviewFrame {elapsedMs:number;phaseMs:number;cycle:number;high:boolean;stage:'setup'|'loop';d13Configured:boolean;gpio:readonly UnoPinFrame[]}
 export interface UnoSerialLine {timeMs:number;text:string}
@@ -162,7 +163,8 @@ function extractBodies(text:string):Map<'setup'|'loop',string>|null {
  return rest.trim()?null:bodies;
 }
 
-export function compileUnoPreview(source:string):UnoPreviewResult {
+export type UnoInputResolver=(frame:UnoPreviewFrame,pin:number)=>'HIGH'|'LOW'|null;
+export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):UnoPreviewResult {
  if(typeof source!=='string'||source.length>MAX_SOURCE_BYTES)
    return fail('代码长度超过教学预览上限（12000 字符）');
  const stripped=stripComments(source);
@@ -202,9 +204,13 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  if(!bodies)return fail('只支持 void setup() 和 void loop() 两个不含嵌套控制流的函数');
  const setup=statements(bodies.get('setup')!,'setup');
  if(setup.reason)return fail(setup.reason);
- const loop=statements(bodies.get('loop')!,'loop');
+ const conditional=parseUnoInputBranch(bodies.get('loop')!);
+ // Use the ordinary output/timing validation for the false branch; the
+ // alternative is checked below before resolving either possible state.
+ const loop=statements(conditional?'digitalWrite('+conditional.elsePin+','+(conditional.elseHigh?'HIGH':'LOW')+');delay('+conditional.delay+');':bodies.get('loop')!,'loop');
  if(loop.reason)return fail(loop.reason);
- if(setup.items.length+loop.items.length>MAX_OPERATIONS)
+ const statementCount=setup.items.length+loop.items.length+(conditional?2:0);
+ if(statementCount>MAX_OPERATIONS)
    return fail('总指令数量超过 '+MAX_OPERATIONS+' 条');
 
  const pinNumber=(value:string):number|null=>{
@@ -298,12 +304,29 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
    return fail('每段串口预览输出内容不得超过 1024 字符');
  const gpio=[...pins.values()].sort((a,b)=>a.pin-b.pin),d13=gpio.find(p=>p.pin===13&&p.mode===undefined);
  // Keep the legacy D13 projection for the existing external-load model.
- return {
+ const result:Extract<UnoPreviewResult,{ok:true}>={
    ok:true,periodMs:offset,initialHigh:d13?.initialHigh??false,events:d13?.events??[],
    d13Configured:!!d13,serialBaud,setupSerial,loopSerial,gpio,
    setupDurationMs,setupEvents:d13?.setupEvents??[],d13ConfiguredAtMs:d13?.configuredAtMs??null,serialStartedAtMs,
-   statementCount:setup.items.length+loop.items.length
+   statementCount
  };
+ if(conditional){
+   const inputPin=pinNumber(conditional.input),outputPin=pinNumber(conditional.elsePin);
+   if(inputPin===null||pins.get(inputPin)?.mode===undefined||outputPin===null||
+      pinNumber(conditional.thenPin)!==outputPin||conditional.thenHigh===conditional.elseHigh)
+     return fail('输入分支必须读取已配置 INPUT / INPUT_PULLUP，并在两个分支写入同一 OUTPUT 引脚的相反电平');
+   if(!resolveInput)return fail('输入分支需要实际电路求解，请在工作台运行预览');
+   const frame=sampleUnoPreview(result,setupDurationMs)!;
+   // The only loop write is this branch, so the input at the first and
+   // subsequent iterations must agree under both possible output states.
+   const inputHigh=stableUnoInput(high=>resolveInput({...frame,
+      high:outputPin===13?high:frame.high,
+      gpio:frame.gpio.map(p=>p.pin===outputPin?{...p,high}:p)},inputPin));
+   if(inputHigh===null)return fail('输入分支无法确定：输入浮置、求解失败或受输出反馈影响；当前仅支持固定接线状态下的独立可靠输入');
+   pins.get(outputPin)!.events[0].high=inputHigh===conditional.expectedHigh?conditional.thenHigh:conditional.elseHigh;
+   result.inputBranch={inputPin,outputPin,inputHigh};
+ }
+ return result;
 }
 
 /** Independent fixed-mode samples, without a clock or electrical solver. INPUT is not a sampled logic level. */

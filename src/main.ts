@@ -23,8 +23,8 @@ import { snapWireWaypoint, type WaypointGuide, type WaypointSnapMemory } from '.
 import { demo, validProject, parts, labels, pins, size, type Project, type Kind, type Part, type Endpoint, type Wire } from './model.js';
 import { evaluate } from './core/simulator.js';
 import { unoTimelineEnd,clampUnoTimelineTime,stepUnoTimeline } from './core/uno-timeline.js';
-import { compileUnoPreview, sampleUnoPreview, type UnoPreviewResult, type UnoSerialSnapshot } from './core/uno-preview.js';
-import { analyzeUnoGpioPreview, hasUnoExternalWiring, sampleUnoSerialWithInputs } from './core/gpio-preview.js';
+import { sampleUnoPreview, type UnoPreviewResult, type UnoSerialSnapshot } from './core/uno-preview.js';
+import { analyzeUnoGpioPreview, hasUnoExternalWiring, sampleUnoSerialWithInputs, compileUnoCircuitPreview } from './core/gpio-preview.js';
 import type { GpioOutputAnalysis } from './core/gpio-output.js';
 import { analyzeDC, type DcAnalysis } from './core/dc-analysis.js';
 import { analyzeRC, type RcAnalysis, type RcSample } from './core/rc-transient.js';
@@ -340,6 +340,7 @@ function unoPreviewMarkup():string {
     const level=unoBoardLevel(frame.gpio,p.pin);
     return '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+level+'">'+UNO_BOARD_LEVEL_TEXT[level]+'</b></span>';
    }).join('')+'</div><small>全部数字 GPIO 可接线并联合求解受支持的直流负载；未配置 / INPUT 的接线引脚为理想高阻态；接线 INPUT / INPUT_PULLUP 显示端子电压的保守逻辑判定；未配置引脚不推断输入。板卡小灯：灰色未配置、蓝色 INPUT、浅绿色 INPUT_PULLUP、深色 LOW、黄色 HIGH。</small>':'')+
+   (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；改变开关或接线后需重新运行预览。</small>':'')+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
@@ -927,7 +928,7 @@ function side(){
  if(selectedIds.size>1&&!showCode)return '<h2>已选中 '+selectedIds.size+' 个元件</h2><div class="field"><p>拖动任意已选中元件可整体移动，所有引脚接线会自动跟随。</p><p>按住 Shift 单击添加或移除选中；在空白画布拖动可框选。</p><button data-action="rotate">分别旋转 90°</button><button data-action="delete">删除所选元件</button><button data-action="parts">取消选择</button></div>';
  const chosenWire=project.wires.find(w=>w.id===selection);
  if(chosenWire&&!showCode)return '<h2>导线属性</h2><div class="field"><p>起点：'+escape(chosenWire.from.componentId)+' / '+escape(chosenWire.from.pinId)+'</p><p>终点：'+escape(chosenWire.to.componentId)+' / '+escape(chosenWire.to.pinId)+'</p><label for="wire-color">导线颜色</label><input id="wire-color" type="color" value="'+chosenWire.color+'"/><p>折点 '+(chosenWire.bends?.length??0)+' 个。拖横线可上下平移，拖竖线可左右平移，线段两端仍接在真实引脚上；双击导线添加折点，圆形折点手柄可拖动，靠近原引脚、其他折点或网格时使用带滞回的屏幕像素吸附。</p><button data-action="wire-flip-direction" aria-label="切换已选导线的正交走线方向">↳ '+(chosenWire.routing?('走线：'+(chosenWire.routing==='horizontal'?'横向优先':'纵向优先')+' · 点击切换'):'改为直角走线 · 横向优先')+'</button><button data-action="wire-add-bend">＋ 添加折点</button><button data-action="wire-reset-bends">清除手动折点</button><p>编辑颜色和折点均不改变电气连接。交叉位置可重复点击或按住 Alt 点击切换候选导线。</p><button data-action="delete">删除导线</button><button data-action="parts">返回元件库</button></div>';
- if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序及 setup 固定 INPUT / INPUT_PULLUP 模式；全部数字 GPIO 可按真实接线联合驱动受支持的电阻与 LED 负载；5V 端子支持基础直流供电；未配置及 INPUT 引脚按理想高阻态求解；接线 INPUT_PULLUP 使用 30kΩ 教学上拉电阻；已接线的显式输入显示保守电压判定；支持 loop 中 Serial.print/println(digitalRead(固定输入引脚))，暂不支持读取驱动的变量、分支和 PWM/ADC。串口支持字面量输出（不可与 D0/D1 GPIO 配置并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
+ if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序及 setup 固定 INPUT / INPUT_PULLUP 模式；全部数字 GPIO 可按真实接线联合驱动受支持的电阻与 LED 负载；5V 端子支持基础直流供电；未配置及 INPUT 引脚按理想高阻态求解；接线 INPUT_PULLUP 使用 30kΩ 教学上拉电阻；已接线的显式输入显示保守电压判定；支持 loop 中 Serial.print/println(digitalRead(固定输入引脚))，以及单个固定 if (digitalRead(pin)==HIGH/LOW) ... else ... 分支（两边写同一输出、随后固定 delay，输入必须不受输出反馈影响）；暂不支持变量、任意分支和 PWM/ADC。串口支持字面量输出（不可与 D0/D1 GPIO 配置并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
  const c=project.parts.find(p=>p.id===selection);
  const ledReading=c?.kind==='led'?lastAnalysis?.leds[c.id]:null;
  const meterReading=c?.kind==='multimeter'?lastAnalysis?.meters[c.id]:null;
@@ -2028,7 +2029,7 @@ function handleClick(e:CanvasClick){
  case 'uno-preview-run':{
    isRunning=false;
    const boards=project.parts.filter(p=>p.kind==='arduino').length;
-   unoPreview=boards===1?compileUnoPreview(project.code):
+   unoPreview=boards===1?compileUnoCircuitPreview(project):
      {ok:false,reason:'当前仅支持一块 Arduino Uno 的时序预览；请先保留恰好一块板卡'};
    unoPreviewTimeMs=0;render();break;
  }
