@@ -1519,3 +1519,28 @@ test('joint GPIO snapshot drives two wired LEDs with independent currents, setup
  await expect(page.locator('[data-gpio-glow]')).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+
+test('Uno 5V socket powers a GPIO sink LED and updates the supply reading without saving synthetic parts',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'a1',kind:'arduino',x:100,y:200,rotation:0},
+  {id:'r1',kind:'resistor',x:400,y:160,rotation:0,value:330},{id:'l1',kind:'led',x:650,y:160,rotation:0}];
+ const wires=[
+  {id:'w1',from:{componentId:'a1',pinId:'v5'},to:{componentId:'r1',pinId:'a'},color:'#35b65d'},
+  {id:'w2',from:{componentId:'r1',pinId:'b'},to:{componentId:'l1',pinId:'anode'},color:'#35b65d'},
+  {id:'w3',from:{componentId:'l1',pinId:'cathode'},to:{componentId:'a1',pinId:'d6'},color:'#273748'}];
+ const code='void setup(){pinMode(6,OUTPUT);}void loop(){digitalWrite(6,LOW);delay(10);digitalWrite(6,HIGH);delay(10);}';
+ await page.locator('#file').setInputFiles({name:'uno-5v.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Uno 5V sink',parts,wires,code}))});
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const supply=page.locator('#gpio-5v-reading'),current=page.locator('[data-gpio-drive-pin="6"]'),exact=page.locator('#uno-time-exact');
+ const led=page.locator('.item[data-part="l1"] [data-gpio-glow]');
+ await expect(supply).toContainText('mA');await expect(current).toContainText('-');
+ await expect(led).toHaveAttribute('opacity','0.28');
+ await exact.fill('10');await exact.press('Tab');
+ await expect(supply).toHaveText('5.000V · 0.000mA');await expect(led).toHaveAttribute('opacity','0');
+ await exact.fill('0');await exact.press('Tab');await expect(led).toHaveAttribute('opacity','0.28');
+ await page.locator('[data-action="uno-preview-stop"]').click();await expect(supply).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});

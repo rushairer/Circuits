@@ -63,13 +63,12 @@ test('resistive source/sink overload is reported independently and preserves sig
  assert.ok(a.warnings.some(w=>w.includes('A0')&&w.includes('20mA')));
 });
 
-test('missing configuration, duplicate frames, external supply, 5V and missing return fail without readings',()=>{
+test('missing configuration, duplicate frames, external supply and missing return fail without readings',()=>{
  const p=project();branch(p,'d6','1',330);
  for(const f of [[],frame([6,true,false]),frame([6,true],[6,false]),frame([20,true])]){
   const a=analyzeGpioOutputs(p,f);assert.equal(a.ok,false);assert.deepEqual(a.pins,{});assert.deepEqual(a.leds,{});
  }
  p.parts.push(part('battery','battery',9));assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/Independent batteries/);p.parts.pop();
- connect(p,'uno','v5','r1','a');assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/5V/);p.wires.pop();
  p.wires.pop();assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/GND return/);
 });
 
@@ -112,4 +111,45 @@ test('workbench adapter keeps legacy D13 and exposes signed joint currents and e
  assert.ok(b.ok,b.reason);near(b.pins[6].milliAmps,50);near(b.pins[14].milliAmps,-50);assert.ok(b.warnings.some(w=>w.includes('A0')&&w.includes('20mA')));
  connect(q,'uno','d6','uno','a0');
  const conflict=analyzeUnoGpioPreview(q,joint);assert.equal(conflict.ok,false);assert.match(conflict.reason,/输出冲突/);assert.deepEqual(conflict.pins,{});assert.deepEqual(conflict.leds,{});
+});
+
+
+test('5V-only resistor load uses the shared rail and leaves GPIO readings empty',()=>{
+ const p=project();p.parts.push(part('r','resistor',1000));
+ connect(p,'uno','v5','r','a');connect(p,'r','b','uno','gnd');
+ const before=structuredClone(p),a=analyzeGpioOutputs(p,[]);
+ assert.ok(a.ok,a.reason);assert.deepEqual(a.pins,{});
+ near(a.power5V.milliAmps,5000/1000.1);near(a.power5V.volts,5*1000/1000.1);
+ assert.deepEqual(p,before);
+});
+
+test('5V and GPIO sink share one DC solution without a separate wired GND',()=>{
+ const p=project();p.parts.push(part('r','resistor',474.9));
+ connect(p,'uno','v5','r','a');connect(p,'r','b','uno','d6');
+ const a=analyzeGpioOutputs(p,frame([6,false]));
+ assert.ok(a.ok,a.reason);near(a.power5V.milliAmps,10);near(a.pins[6].milliAmps,-10);near(a.power5V.volts,4.999);
+ const b=analyzeGpioOutputs(p,frame([6,true]));
+ assert.ok(b.ok,b.reason);near(b.power5V.milliAmps,0);near(b.pins[6].milliAmps,0);
+ const c=analyzeGpioOutputs(p,frame([6,false,false]));assert.equal(c.ok,false);assert.equal(c.power5V,undefined);
+});
+
+test('5V direct short via breadboard or LOW output is rejected without stale measurements',()=>{
+ const p=project();p.parts.push(part('bb','breadboard'));
+ connect(p,'uno','v5','bb','hole-a-1');connect(p,'uno','gnd','bb','hole-b-1');
+ let a=analyzeGpioOutputs(p,[]);assert.equal(a.ok,false);assert.match(a.reason,/5V is directly shorted to GND/);assert.equal(a.power5V,undefined);
+ p.wires.pop();a=analyzeGpioOutputs(p,[]);assert.equal(a.ok,false);assert.match(a.reason,/return/);
+ connect(p,'uno','d6','bb','hole-b-1');a=analyzeGpioOutputs(p,frame([6,false]));
+ assert.equal(a.ok,false);assert.match(a.reason,/LOW is directly shorted to 5V/);assert.deepEqual(a.pins,{});assert.deepEqual(a.leds,{});
+ a=analyzeGpioOutputs(p,frame([6,true]));assert.ok(a.ok,a.reason);near(a.power5V.milliAmps,0);
+});
+
+test('5V-only preview with Serial setup lights the LED independently of loop time',async()=>{
+ const {analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {compileUnoPreview,sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();branch(p,'v5','1',330);
+ const code=compileUnoPreview('void setup(){Serial.begin(9600);}void loop(){delay(10);}');
+ assert.ok(code.ok,code.reason);
+ const a=analyzeUnoGpioPreview(p,sampleUnoPreview(code,0)),b=analyzeUnoGpioPreview(p,sampleUnoPreview(code,20));
+ assert.ok(a.ok,a.reason);assert.equal(a.leds.l1.lit,true);near(a.power5V.milliAmps,a.leds.l1.currentMilliAmps);
+ assert.deepEqual(a,b);assert.deepEqual(a.pins,{});
 });

@@ -10,10 +10,14 @@ export interface GpioOutputReading {
   /** Positive = sourcing, negative = sinking, through the output impedance. */
   milliAmps:number;
 }
+/** Explicit educational rail impedance; not a calibrated Uno regulator. */
+export const UNO_5V_RAIL_OHMS=0.1;
 export interface GpioOutputAnalysis {
   ok:boolean;
   reason:string;
   pins:Partial<Record<number,GpioOutputReading>>;
+  /** Present only when the wired 5V terminal is solved. Positive = sourcing. */
+  power5V?:{volts:number;milliAmps:number};
   leds:Record<string,LedMeasurement>;
   warnings:string[];
 }
@@ -22,7 +26,8 @@ const unsupported=(reason:string):GpioOutputAnalysis=>({ok:false,reason,pins:{},
 /** One common ideal 5V rail, with a separate 25-ohm branch for each wired
  * configured output. Solve all loads together, not one GPIO at a time.
  * This is a static educational snapshot, not an AVR or power-supply model.
- * Unconfigured wired pins, external supplies and V5 wiring remain unsupported.
+ * The wired V5 socket shares the reference through a separate 0.1-ohm
+ * teaching branch. Unconfigured wired pins and external supplies remain unsupported.
  * The synthesized circuit is transient and must never enter project history.
  */
 export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[]):GpioOutputAnalysis {
@@ -40,23 +45,27 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   }
   const endpoints=project.wires.flatMap(w=>[w.from,w.to]);
   const wiredPins=new Set(endpoints.filter(e=>e.componentId===uno.id).map(e=>e.pinId));
-  if(wiredPins.has('v5'))return unsupported('5V socket power model is not supported yet');
+  const hasPower=wiredPins.has('v5');
   const wiredParts=new Set(endpoints.map(e=>e.componentId));
   const supported=new Set(['arduino','resistor','led','breadboard','switch','multimeter','ammeter']);
   if(project.parts.some(p=>wiredParts.has(p.id)&&!supported.has(p.kind)))
     return unsupported('Connected peripheral has no supported DC model');
   const outputs=UNO_DIGITAL_PINS.filter(p=>wiredPins.has(p.id));
-  if(!outputs.length)return unsupported('No wired GPIO outputs');
+  if(!outputs.length&&!hasPower)return unsupported('No wired GPIO outputs');
   if(outputs.some(p=>!levels.get(p.pin)?.configured))return unsupported('Wired GPIO is not configured as OUTPUT');
-  if(outputs.length===1&&!wiredPins.has('gnd'))return unsupported('A single output requires a wired GND return');
+  if(!hasPower&&outputs.length===1&&!wiredPins.has('gnd'))return unsupported('A single output requires a wired GND return');
+  if(hasPower&&!outputs.length&&!wiredPins.has('gnd'))return unsupported('5V supply requires a wired GND or GPIO return');
   const graph=buildNetlist(project);
   if(graph.warnings.length)return unsupported(graph.warnings.join('; '));
   const ground=graph.netOf({componentId:uno.id,pinId:'gnd'});
+  const powerNet=hasPower?graph.netOf({componentId:uno.id,pinId:'v5'}):null;
+  if(hasPower&&powerNet===ground)return unsupported('5V is directly shorted to GND');
   const netLevels=new Map<string,boolean>();
   for(const p of outputs){
     const net=graph.netOf({componentId:uno.id,pinId:p.id}),high=levels.get(p.pin)!.high;
     if(net===null)return unsupported('Invalid GPIO terminal');
     if(high&&net===ground)return unsupported(p.label+' HIGH is directly shorted to GND');
+    if(!high&&net===powerNet)return unsupported(p.label+' LOW is directly shorted to 5V');
     if(netLevels.has(net)&&netLevels.get(net)!==high)return unsupported('Opposing GPIO outputs share a directly connected net');
     netLevels.set(net,high);
   }
@@ -72,6 +81,12 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   const parts:Part[]=project.parts.filter(p=>p.id!==uno.id).map(p=>({...p}));
   parts.push({id:batteryId,kind:'battery',x:0,y:0,rotation:0,value:UNO_HIGH_VOLTS});
   const internal:Wire[]=[];
+  const powerId=hasPower?allocate('__uno_5v_socket'):null;
+  if(powerId!==null){
+    parts.push({id:powerId,kind:'resistor',x:0,y:0,rotation:0,value:UNO_5V_RAIL_OHMS});
+    internal.push({id:allocate('__uno_5v_link'),color:'#dd8844',
+      from:{componentId:batteryId,pinId:'positive'},to:{componentId:powerId,pinId:'a'}});
+  }
   for(const p of outputs){
     const id=allocate('__uno_driver_'+p.id);
     driverIds.set(p.id,id);
@@ -82,6 +97,7 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   }
   const remap=(e:Endpoint):Endpoint=>{
     if(e.componentId!==uno.id)return {...e};
+    if(e.pinId==='v5')return {componentId:powerId!,pinId:'b'};
     return e.pinId==='gnd'?{componentId:batteryId,pinId:'negative'}:
       {componentId:driverIds.get(e.pinId)!,pinId:'b'};
   };
@@ -104,5 +120,15 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
     if(Math.abs(current)>UNO_RECOMMENDED_MILLIAMPS)
       warnings.push(p.label+' exceeds the +/-20mA educational reference; no damage model');
   }
-  return {ok:true,reason:'Joint GPIO DC snapshot (5V / 25 ohms per output)',pins,leds:solved.leds,warnings};
+  let power5V:GpioOutputAnalysis['power5V'];
+  if(powerId!==null){
+    const node=sourceGraph.netOf({componentId:powerId,pinId:'b'});
+    const volts=node===null?undefined:solved.netVoltages.get(node);
+    if(volts===undefined||!Number.isFinite(volts))return unsupported('5V socket voltage could not be resolved');
+    const milliAmps=(UNO_HIGH_VOLTS-volts)/UNO_5V_RAIL_OHMS*1000;
+    if(!Number.isFinite(milliAmps))return unsupported('Invalid 5V socket current');
+    power5V={volts:Number(volts.toFixed(5)),milliAmps:Number(milliAmps.toFixed(4))};
+  }
+  return {ok:true,reason:'Joint GPIO DC snapshot (5V / 25 ohms per output)',pins,leds:solved.leds,warnings,
+    ...(power5V?{power5V}:{})};
 }
