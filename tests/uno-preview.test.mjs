@@ -279,3 +279,29 @@ test('digital output grammar rejects invalid pins, unconfigured writes and UART 
   'const int A0=2;void setup(){pinMode(A0,OUTPUT);}void loop(){delay(1);}'
  ])assert.equal(compileUnoPreview(s).ok,false,s);
 });
+
+
+test('fixed INPUT mode is timed, non-driving, and distinct from legacy D13 output',()=>{
+ const r=compileUnoPreview('void setup(){pinMode(6,OUTPUT);digitalWrite(6,HIGH);delay(5);pinMode(13,INPUT);pinMode(A0,INPUT);delay(5);}void loop(){digitalWrite(6,LOW);delay(10);}');
+ assert.ok(r.ok,r.reason);assert.equal(r.d13Configured,false);
+ for(const ms of [0,4])assert.deepEqual(sampleUnoPreview(r,ms).gpio.find(p=>p.pin===13),{pin:13,configured:false,high:false});
+ for(const ms of [5,10,20,100]){
+  const s=sampleUnoPreview(r,ms);
+  assert.equal(s.d13Configured,false);assert.equal(s.high,false);
+  assert.deepEqual(s.gpio.find(p=>p.pin===13),{pin:13,configured:true,high:false,mode:'INPUT'});
+  assert.equal(s.gpio.find(p=>p.pin===14).mode,'INPUT');
+ }
+ const only=compileUnoPreview('void setup(){pinMode(2,INPUT);}void loop(){delay(1);}');
+ assert.ok(only.ok,only.reason);
+});
+test('input writes, mode changes, pull-ups and reads remain explicitly unsupported',()=>{
+ for(const s of [
+  'void setup(){pinMode(2,INPUT);digitalWrite(2,HIGH);}void loop(){delay(1);}',
+  'void setup(){pinMode(2,INPUT);}void loop(){digitalWrite(2,LOW);delay(1);}',
+  'void setup(){pinMode(2,INPUT);pinMode(2,OUTPUT);}void loop(){delay(1);}',
+  'void setup(){pinMode(2,OUTPUT);pinMode(2,INPUT);}void loop(){delay(1);}',
+  'void setup(){pinMode(2,INPUT);}void loop(){pinMode(2,OUTPUT);delay(1);}',
+  'void setup(){pinMode(2,INPUT);}void loop(){digitalRead(2);delay(1);}',
+  'void setup(){pinMode(0,INPUT);Serial.begin(9600);}void loop(){delay(1);}'
+ ])assert.equal(compileUnoPreview(s).ok,false,s);
+});

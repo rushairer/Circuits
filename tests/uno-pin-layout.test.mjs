@@ -18,7 +18,8 @@ test('board readouts distinguish unconfigured pins from LOW and independently tr
  assert.equal(unoBoardLevel(frame,13),'UNCONFIGURED');
  assert.equal(unoBoardLevel(frame,7),'UNCONFIGURED');
  assert.equal(unoBoardLevel([],6),'UNCONFIGURED');
- assert.equal(new Set(Object.values(UNO_BOARD_LEVEL_FILL)).size,3);
+ assert.equal(unoBoardLevel([{pin:13,configured:true,high:false,mode:'INPUT'}],13),'INPUT');
+ assert.equal(new Set(Object.values(UNO_BOARD_LEVEL_FILL)).size,4);
 });
 test('board overlay contains all 20 independently labelled and noninteractive indicators',()=>{
  const svg=unoBoardIndicators([{pin:6,configured:true,high:true}]);

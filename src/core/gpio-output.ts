@@ -43,7 +43,8 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   const levels=new Map<number,UnoPinFrame>();
   for(const entry of frame){
     if(!Number.isInteger(entry.pin)||entry.pin<0||entry.pin>=UNO_DIGITAL_PINS.length||
-       levels.has(entry.pin)||typeof entry.configured!=='boolean'||typeof entry.high!=='boolean')
+       levels.has(entry.pin)||typeof entry.configured!=='boolean'||typeof entry.high!=='boolean'||
+       (entry.mode!==undefined&&(entry.mode!=='INPUT'||!entry.configured||entry.high)))
       return unsupported('Invalid or duplicate GPIO state');
     levels.set(entry.pin,entry);
   }
@@ -55,8 +56,8 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   if(project.parts.some(p=>wiredParts.has(p.id)&&!supported.has(p.kind)))
     return unsupported('Connected peripheral has no supported DC model');
   const digital=UNO_DIGITAL_PINS.filter(p=>wiredPins.has(p.id));
-  const outputs=digital.filter(p=>levels.get(p.pin)?.configured===true);
-  const highZ=digital.filter(p=>!levels.get(p.pin)?.configured);
+  const outputs=digital.filter(p=>levels.get(p.pin)?.configured===true&&levels.get(p.pin)?.mode!=='INPUT');
+  const highZ=digital.filter(p=>!levels.get(p.pin)?.configured||levels.get(p.pin)?.mode==='INPUT');
   if(!digital.length&&!hasPower)return unsupported('No wired GPIO outputs');
   // Preserve legacy diagnostics for source-only topologies. When an open
   // GPIO is present, explicitly solve open-circuit potentials if referenced.

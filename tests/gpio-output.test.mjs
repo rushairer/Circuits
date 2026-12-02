@@ -189,3 +189,25 @@ test('two wires on a high-Z pin keep their net union without creating a driver',
  const b=analyzeGpioOutputs(p,frame([6,true],[7,false],[14,false]));
  assert.equal(b.ok,false);assert.match(b.reason,/Opposing/);assert.equal(b.highImpedance,undefined);
 });
+
+
+test('explicit INPUT is electrically open and never routed to the legacy D13 driver',async()=>{
+ const {compileUnoPreview,sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const {analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const p=project();branch(p,'d13','1',330);
+ const before=structuredClone(p);
+ const r=compileUnoPreview('void setup(){delay(5);pinMode(13,INPUT);}void loop(){delay(10);}');
+ assert.ok(r.ok,r.reason);
+ for(const ms of [0,5,15]){
+  const a=analyzeUnoGpioPreview(p,sampleUnoPreview(r,ms));
+  assert.ok(a.ok,a.reason);assert.equal(a.pins[13],undefined);
+  near(a.highImpedance[13].volts,0);assert.equal(a.leds.l1.lit,false);
+ }
+ assert.deepEqual(p,before);
+ const q=project();q.parts.push(part('r','resistor',450));
+ connect(q,'uno','d6','r','a');connect(q,'r','b','uno','a0');
+ const a=analyzeGpioOutputs(q,[{pin:6,configured:true,high:true},{pin:14,configured:true,high:false,mode:'INPUT'}]);
+ assert.ok(a.ok,a.reason);near(a.pins[6].milliAmps,0);near(a.highImpedance[14].volts,5);
+ assert.equal(a.pins[14],undefined);
+ assert.equal(analyzeGpioOutputs(q,[{pin:14,configured:true,high:true,mode:'INPUT'}]).ok,false);
+});

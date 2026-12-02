@@ -1568,3 +1568,27 @@ test('wired unconfigured D13 and floating GPIO readouts remain high-Z until stop
  await expect(page.locator('[data-gpio-high-z-pin]')).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+
+test('fixed INPUT mode changes board and inspector state without inventing a digital level',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'a1',kind:'arduino',x:100,y:200,rotation:0}];
+ const wires=[{id:'w1',from:{componentId:'a1',pinId:'d13'},to:{componentId:'a1',pinId:'gnd'},color:'#35b65d'}];
+ const code='void setup(){delay(5);pinMode(13,INPUT);}void loop(){delay(10);}';
+ await page.locator('#file').setInputFiles({name:'uno-input.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Uno input',parts,wires,code}))});
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const level=page.locator('#uno-level'),board=page.locator('.item[data-part="a1"] [data-uno-board-pin="13"]');
+ await expect(level).toHaveText('未配置');await expect(board).toHaveAttribute('data-level','UNCONFIGURED');
+ await page.locator('[data-action="uno-time-next"]').click();
+ await expect(page.locator('#uno-time-exact')).toHaveValue('5');
+ await expect(level).toHaveText('INPUT · 高阻态');await expect(board).toHaveAttribute('data-level','INPUT');
+ await expect(page.locator('[data-gpio-high-z-pin="13"]')).toHaveText('0.000V');
+ await expect(page.locator('[data-gpio-drive-pin="13"]')).toHaveCount(0);
+ await page.locator('[data-action="uno-time-prev"]').click();
+ await expect(level).toHaveText('未配置');await expect(board).toHaveAttribute('data-level','UNCONFIGURED');
+ await page.locator('[data-action="uno-preview-stop"]').click();
+ await expect(page.locator('[data-gpio-high-z-pin]')).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});

@@ -1,4 +1,4 @@
-import { UNO_SOCKET_HIT_RADIUS, UNO_DIGITAL_PINS,unoBoardIndicators,unoBoardLevel,UNO_BOARD_LEVEL_FILL } from './core/uno-pin-layout.js';
+import { UNO_SOCKET_HIT_RADIUS, UNO_DIGITAL_PINS,unoBoardIndicators,unoBoardLevel,UNO_BOARD_LEVEL_FILL,UNO_BOARD_LEVEL_TEXT } from './core/uno-pin-layout.js';
 import { sharedSchematicDualJunctions,moveSharedSchematicDualJunction } from './core/schematic-shared-junction.js';
 import { sharedSchematicHorizontalRows,moveSharedSchematicHorizontalRow } from './core/schematic-shared-row.js';
 import { sharedSchematicApproachLanes,moveSharedSchematicApproach } from './core/schematic-shared-approach.js';
@@ -319,14 +319,16 @@ function unoPreviewMarkup():string {
    '<small>不会执行任意 Arduino C++，也不会向浏览器注入代码。</small></section>';
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return '';
- const end=unoTimelineEnd(unoPreview);
+ const end=unoTimelineEnd(unoPreview),d13Level=unoBoardLevel(frame.gpio,13);
  return '<section id="uno-preview" class="uno-preview-panel" role="status">'+
-   '<strong>Arduino Uno · 数字输出 / 串口受限时序预览</strong>'+
-   '<div class="uno-readouts"><span>D13 状态 <b id="uno-level" data-level="'+(!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW')+'">'+(!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW')+'</b></span>'+
+   '<strong>Arduino Uno · 数字 GPIO / 串口受限时序预览</strong>'+
+   '<div class="uno-readouts"><span>D13 状态 <b id="uno-level" data-level="'+d13Level+'">'+UNO_BOARD_LEVEL_TEXT[d13Level]+'</b></span>'+
    '<span>时间 <b id="uno-preview-time">'+frame.elapsedMs+' ms</b></span>'+
    '<span id="uno-stage">'+(frame.stage==='setup'?'setup 初始化':'loop 循环')+'</span><span>第 <b id="uno-cycle">'+(frame.stage==='setup'?'—':frame.cycle+1)+'</b> 轮</span></div>'+
-   (frame.gpio.some(p=>p.pin!==13)?'<div class="uno-readouts" aria-label="其他数字输出">'+frame.gpio.filter(p=>p.pin!==13).map(p=>
-    '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+(!p.configured?'UNCONFIGURED':p.high?'HIGH':'LOW')+'">'+(!p.configured?'未配置':p.high?'HIGH':'LOW')+'</b></span>').join('')+'</div><small>全部数字 GPIO 可接线并联合求解受支持的直流负载；未配置的接线引脚为理想高阻态；仅显示可求解的端子电压，不推断数字输入。板卡小灯：灰色未配置、深色 LOW、黄色 HIGH。</small>':'')+
+   (frame.gpio.some(p=>p.pin!==13)?'<div class="uno-readouts" aria-label="其他 GPIO 模式与输出">'+frame.gpio.filter(p=>p.pin!==13).map(p=>{
+    const level=unoBoardLevel(frame.gpio,p.pin);
+    return '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+level+'">'+UNO_BOARD_LEVEL_TEXT[level]+'</b></span>';
+   }).join('')+'</div><small>全部数字 GPIO 可接线并联合求解受支持的直流负载；未配置 / INPUT 的接线引脚为理想高阻态；仅显示可求解的端子电压，不推断数字输入。板卡小灯：灰色未配置、蓝色 INPUT、深色 LOW、黄色 HIGH。</small>':'')+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
@@ -339,7 +341,7 @@ function unoPreviewMarkup():string {
    ((unoPreview.d13Configured||hasUnoExternalWiring(project))?'<section id="gpio-external-status" class="gpio-external-status" aria-label="GPIO 外接负载仿真">'+gpioSummaryMarkup()+'</section>':'')+
    unoSerialMarkup()+'</section>';
 }
-function syncUnoBoardReadouts(frame:readonly {pin:number;configured:boolean;high:boolean}[]){
+function syncUnoBoardReadouts(frame:readonly {pin:number;configured:boolean;high:boolean;mode?:'INPUT'}[]){
  app.querySelectorAll<SVGCircleElement>('.item[data-part] [data-uno-board-pin]').forEach(el=>{
    const level=unoBoardLevel(frame,Number(el.getAttribute('data-uno-board-pin')));
    el.setAttribute('data-level',level);
@@ -352,10 +354,10 @@ function refreshUnoPreview(){
  if(!frame)return;
  lastGpio=analyzeUnoGpioPreview(project,frame);
  const label=app.querySelector<HTMLElement>('#uno-level');
- if(label){label.textContent=!frame.d13Configured?'未配置':frame.high?'HIGH':'LOW';label.dataset.level=!frame.d13Configured?'UNCONFIGURED':frame.high?'HIGH':'LOW';}
+ if(label){const level=unoBoardLevel(frame.gpio,13);label.textContent=UNO_BOARD_LEVEL_TEXT[level];label.dataset.level=level;}
  for(const pin of frame.gpio){
    const output=app.querySelector<HTMLElement>('[data-uno-gpio="'+pin.pin+'"]');
-   if(output){output.textContent=!pin.configured?'未配置':pin.high?'HIGH':'LOW';output.dataset.level=!pin.configured?'UNCONFIGURED':pin.high?'HIGH':'LOW';}
+   if(output){const level=unoBoardLevel(frame.gpio,pin.pin);output.textContent=UNO_BOARD_LEVEL_TEXT[level];output.dataset.level=level;}
  }
  const time=app.querySelector<HTMLElement>('#uno-preview-time');
  if(time)time.textContent=frame.elapsedMs+' ms';
@@ -914,7 +916,7 @@ function side(){
  if(selectedIds.size>1&&!showCode)return '<h2>已选中 '+selectedIds.size+' 个元件</h2><div class="field"><p>拖动任意已选中元件可整体移动，所有引脚接线会自动跟随。</p><p>按住 Shift 单击添加或移除选中；在空白画布拖动可框选。</p><button data-action="rotate">分别旋转 90°</button><button data-action="delete">删除所选元件</button><button data-action="parts">取消选择</button></div>';
  const chosenWire=project.wires.find(w=>w.id===selection);
  if(chosenWire&&!showCode)return '<h2>导线属性</h2><div class="field"><p>起点：'+escape(chosenWire.from.componentId)+' / '+escape(chosenWire.from.pinId)+'</p><p>终点：'+escape(chosenWire.to.componentId)+' / '+escape(chosenWire.to.pinId)+'</p><label for="wire-color">导线颜色</label><input id="wire-color" type="color" value="'+chosenWire.color+'"/><p>折点 '+(chosenWire.bends?.length??0)+' 个。拖横线可上下平移，拖竖线可左右平移，线段两端仍接在真实引脚上；双击导线添加折点，圆形折点手柄可拖动，靠近原引脚、其他折点或网格时使用带滞回的屏幕像素吸附。</p><button data-action="wire-flip-direction" aria-label="切换已选导线的正交走线方向">↳ '+(chosenWire.routing?('走线：'+(chosenWire.routing==='horizontal'?'横向优先':'纵向优先')+' · 点击切换'):'改为直角走线 · 横向优先')+'</button><button data-action="wire-add-bend">＋ 添加折点</button><button data-action="wire-reset-bends">清除手动折点</button><p>编辑颜色和折点均不改变电气连接。交叉位置可重复点击或按住 Alt 点击切换候选导线。</p><button data-action="delete">删除导线</button><button data-action="parts">返回元件库</button></div>';
- if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序；全部数字 GPIO 可按真实接线联合驱动受支持的电阻与 LED 负载；5V 端子支持基础直流供电；未配置引脚按理想高阻态求解；数字输入和 PWM/ADC 尚未建模。串口支持字面量输出（不可与 D0/D1 输出并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
+ if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序及 setup 固定 INPUT 模式；全部数字 GPIO 可按真实接线联合驱动受支持的电阻与 LED 负载；5V 端子支持基础直流供电；未配置及 INPUT 引脚按理想高阻态求解；INPUT_PULLUP、digitalRead 和 PWM/ADC 尚未建模。串口支持字面量输出（不可与 D0/D1 GPIO 配置并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
  const c=project.parts.find(p=>p.id===selection);
  const ledReading=c?.kind==='led'?lastAnalysis?.leds[c.id]:null;
  const meterReading=c?.kind==='multimeter'?lastAnalysis?.meters[c.id]:null;

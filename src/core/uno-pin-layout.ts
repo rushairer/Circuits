@@ -23,14 +23,15 @@ export const UNO_PIN_ALIASES:readonly (readonly [string,number])[] = [
 export function isUnoDigitalPin(pin:unknown):pin is number {
  return typeof pin==='number'&&Number.isInteger(pin)&&pin>=0&&pin<UNO_DIGITAL_PINS.length;
 }
-export type UnoBoardLevel='UNCONFIGURED'|'LOW'|'HIGH';
-export function unoBoardLevel(frame:readonly {pin:number;configured:boolean;high:boolean}[],pin:number):UnoBoardLevel {
+export type UnoBoardLevel='UNCONFIGURED'|'LOW'|'HIGH'|'INPUT';
+export const UNO_BOARD_LEVEL_TEXT:Record<UnoBoardLevel,string>={UNCONFIGURED:'未配置',LOW:'LOW',HIGH:'HIGH',INPUT:'INPUT · 高阻态'};
+export function unoBoardLevel(frame:readonly {pin:number;configured:boolean;high:boolean;mode?:'INPUT'}[],pin:number):UnoBoardLevel {
  const state=frame.find(p=>p.pin===pin);
- return !state?.configured?'UNCONFIGURED':state.high?'HIGH':'LOW';
+ return !state?.configured?'UNCONFIGURED':state.mode==='INPUT'?'INPUT':state.high?'HIGH':'LOW';
 }
-export const UNO_BOARD_LEVEL_FILL:Record<UnoBoardLevel,string>={UNCONFIGURED:'#526f82',LOW:'#283e4c',HIGH:'#ffca36'};
+export const UNO_BOARD_LEVEL_FILL:Record<UnoBoardLevel,string>={UNCONFIGURED:'#526f82',LOW:'#283e4c',HIGH:'#ffca36',INPUT:'#79b8e5'};
 /** Read-only SVG indicators. Do not attach data-part/data-pin or pin hit classes. */
-export function unoBoardIndicators(frame:readonly {pin:number;configured:boolean;high:boolean}[]):string {
+export function unoBoardIndicators(frame:readonly {pin:number;configured:boolean;high:boolean;mode?:'INPUT'}[]):string {
  return '<g data-uno-board-readouts="true" pointer-events="none" aria-hidden="true">'+UNO_DIGITAL_PINS.map(p=>{
   const level=unoBoardLevel(frame,p.pin);
   return '<circle data-uno-board-pin="'+p.pin+'" data-level="'+level+'" cx="'+p.x+'" cy="'+p.y+'" r="3" fill="'+UNO_BOARD_LEVEL_FILL[level]+'" stroke="#d6ecf3" stroke-width=".7"/>'+
