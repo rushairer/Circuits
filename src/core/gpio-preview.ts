@@ -1,7 +1,7 @@
 import type { Project } from '../model.js';
 import { analyzeGpioD13, hasUnsupportedUnoWiring } from './gpio-d13.js';
 import { analyzeGpioOutputs, type GpioOutputAnalysis } from './gpio-output.js';
-import type { UnoPreviewFrame } from './uno-preview.js';
+import { sampleUnoPreview, sampleUnoSerial, type UnoPreviewFrame, type UnoPreviewResult } from './uno-preview.js';
 
 /** Show the external snapshot even before a wired D13 becomes an output. */
 export function hasUnoExternalWiring(project:Project):boolean {
@@ -31,4 +31,27 @@ export function analyzeUnoGpioPreview(project:Project,frame:UnoPreviewFrame):Gpi
  const legacy=analyzeGpioD13(project,frame.high);
  return {ok:legacy.ok,reason:legacy.reason,leds:legacy.leds,warnings:legacy.warnings,
   pins:legacy.ok&&legacy.driverMilliAmps!==null?{13:{high:legacy.high,milliAmps:legacy.driverMilliAmps}}:{}};
+}
+
+// Reconstruct only the bounded serial tail from the CURRENT circuit topology.
+// Identical logical frames share one solve within a call; never persist a
+// historical input or claim to replay past physical switch interactions.
+export const UNO_SERIAL_INPUT_SOLVE_LIMIT=16;
+export function sampleUnoSerialWithInputs(project:Project,result:UnoPreviewResult,timeMs:number){
+ const cache=new Map<string,GpioOutputAnalysis|null>();
+ return sampleUnoSerial(result,timeMs,(pin,at)=>{
+  const frame=sampleUnoPreview(result,at);
+  if(!frame)return '[UNRESOLVED]';
+  const key=JSON.stringify(frame.gpio);
+  if(!cache.has(key)){
+   if(cache.size>=UNO_SERIAL_INPUT_SOLVE_LIMIT)return '[BUDGET]';
+   cache.set(key,analyzeUnoGpioPreview(project,frame));
+  }
+  const analysis=cache.get(key);
+  if(analysis&&!analysis.ok)return '[UNRESOLVED]';
+  const level=analysis?.inputLevels?.[pin];
+  if(level==='HIGH')return '1';
+  if(level==='LOW')return '0';
+  return level?'['+level+']':'[UNWIRED]';
+ });
 }

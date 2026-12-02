@@ -319,3 +319,19 @@ test('fixed INPUT_PULLUP preserves setup timestamp, rejects writes and mode chan
   assert.equal(compileUnoPreview('void setup(){'+setup+'}void loop(){delay(1);}').ok,false);
  assert.equal(compileUnoPreview('void setup(){pinMode(2,INPUT_PULLUP);}void loop(){digitalWrite(2,LOW);delay(1);}').ok,false);
 });
+
+test('loop serial digitalRead stores explicit read events, aliases and event times',()=>{
+ const r=compileUnoPreview('void setup(){pinMode(A0,INPUT);pinMode(6,OUTPUT);Serial.begin(9600);delay(5);}void loop(){digitalWrite(6,HIGH);Serial.print("in=");Serial.println(digitalRead(A0));delay(10);digitalWrite(6,LOW);Serial.println(digitalRead(14));delay(10);}');
+ assert.ok(r.ok,r.reason);
+ assert.deepEqual(r.loopSerial.filter(e=>e.readPin!==undefined).map(e=>[e.offsetMs,e.readPin]),[[0,14],[10,14]]);
+ const resolve=(pin,time)=>{assert.equal(pin,14);return sampleUnoPreview(r,time).gpio.find(p=>p.pin===6).high?'1':'0';};
+ assert.deepEqual(sampleUnoSerial(r,25,resolve).lines,[{timeMs:5,text:'in=1'},{timeMs:15,text:'0'},{timeMs:25,text:'in=1'}]);
+ assert.deepEqual(sampleUnoSerial(r,4,resolve).lines,[]);
+ assert.equal(sampleUnoSerial(r,5).lines[0].text,'in=[UNRESOLVED]');
+});
+test('serial digitalRead rejects unsupported grammar and ambiguous same-time writes',()=>{
+ const setup='void setup(){pinMode(2,INPUT_PULLUP);pinMode(6,OUTPUT);Serial.begin(9600);}';
+ for(const body of ['Serial.println(digitalRead(6));delay(1);','Serial.println(digitalRead(3));delay(1);','Serial.println(digitalRead(2)+1);delay(1);','Serial.println(digitalRead(2));digitalWrite(6,HIGH);delay(1);','delay(1);Serial.println(digitalRead(2));'])
+  assert.equal(compileUnoPreview(setup+'void loop(){'+body+'}').ok,false,body);
+ assert.equal(compileUnoPreview('void setup(){pinMode(2,INPUT);Serial.begin(9600);Serial.println(digitalRead(2));}void loop(){delay(1);}').ok,false);
+});

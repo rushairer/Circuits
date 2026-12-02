@@ -283,3 +283,18 @@ test('pull-up divider yields LOW, indeterminate and HIGH; invalid snapshot expos
  assert.equal(analyzeGpioOutputs(p,[]).inputLevels,undefined);
  assert.equal(analyzeGpioOutputs(p,[{...pull,high:true}]).inputLevels,undefined);
 });
+
+test('serial digitalRead uses real input voltages at event time, not the cursor frame',async()=>{
+ const {compileUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const {sampleUnoSerialWithInputs}=await import('../.test-dist/core/gpio-preview.js');
+ const p=project();
+ connect(p,'uno','d6','uno','a0');
+ connect(p,'uno','d7','uno','gnd');
+ const before=structuredClone(p);
+ const r=compileUnoPreview('void setup(){pinMode(6,OUTPUT);pinMode(A0,INPUT);pinMode(7,INPUT_PULLUP);pinMode(8,INPUT);Serial.begin(9600);}void loop(){digitalWrite(6,HIGH);Serial.println(digitalRead(A0));delay(10);digitalWrite(6,LOW);Serial.println(digitalRead(A0));Serial.println(digitalRead(7));Serial.println(digitalRead(8));delay(10);}');
+ assert.ok(r.ok,r.reason);
+ assert.deepEqual(sampleUnoSerialWithInputs(p,r,10).lines.map(l=>l.text),['1','0','0','[UNWIRED]']);
+ assert.deepEqual(sampleUnoSerialWithInputs(p,r,0).lines.map(l=>l.text),['1']);
+ assert.deepEqual(sampleUnoSerialWithInputs(p,r,20).lines.map(l=>l.text),['1','0','0','[UNWIRED]','1']);
+ assert.deepEqual(p,before);
+});

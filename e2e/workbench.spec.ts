@@ -1654,3 +1654,23 @@ test('Uno input logic readouts follow output timeline, keep uncertain and floati
  await expect(page.locator('[data-gpio-input-level]')).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+test('serial digitalRead uses circuit input at each loop event and clears on stop',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0}];
+ const wires=[{id:'w1',from:{componentId:'uno',pinId:'d6'},to:{componentId:'uno',pinId:'a0'},color:'#35b65d'}];
+ const code='void setup(){pinMode(6,OUTPUT);pinMode(A0,INPUT);Serial.begin(9600);}void loop(){digitalWrite(6,HIGH);Serial.println(digitalRead(A0));delay(10);digitalWrite(6,LOW);Serial.println(digitalRead(A0));delay(10);}';
+ await page.locator('#file').setInputFiles({name:'serial-input.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Serial input',parts,wires,code}))});
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const log=page.locator('#uno-serial-lines');
+ await expect(log).toHaveText('[0 ms] 1');
+ await page.locator('[data-action="uno-time-next"]').click();
+ await expect(log).toHaveText('[0 ms] 1 [10 ms] 0');
+ await page.locator('[data-action="uno-time-prev"]').click();
+ await expect(log).toHaveText('[0 ms] 1');
+ await page.locator('[data-action="uno-preview-stop"]').click();
+ await expect(log).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});
