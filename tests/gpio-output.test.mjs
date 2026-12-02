@@ -253,3 +253,33 @@ test('pull-up adapter switches from floating to referenced voltage at setup even
  near(b.highImpedance[14].volts,5);assert.deepEqual(b.pins,{});
  assert.deepEqual(analyzeUnoGpioPreview(p,sampleUnoPreview(r,0)),a);
 });
+
+test('configured input bands use real shared-net voltages and leave unconfigured pins unclassified',()=>{
+ const p=project();p.parts.push(part('r','resistor',450),part('float','resistor',1000));
+ connect(p,'uno','d6','r','a');connect(p,'r','b','uno','gnd');
+ connect(p,'uno','d6','uno','a0');connect(p,'uno','d7','float','a');
+ connect(p,'uno','d8','float','b');
+ const input=pin=>({pin,configured:true,high:false,mode:'INPUT'});
+ const before=structuredClone(p);
+ for(const high of [true,false]){
+  const a=analyzeGpioOutputs(p,[...frame([6,high]),input(14),input(7)]);
+  assert.ok(a.ok,a.reason);assert.equal(a.inputLevels[14],high?'HIGH':'LOW');
+  assert.equal(a.inputLevels[7],'FLOATING');assert.equal(a.inputLevels[8],undefined);
+  assert.equal(a.inputLevels[6],undefined);assert.equal(a.pins[14],undefined);
+  assert.equal(a.highImpedance[7].volts,null);
+ }
+ assert.deepEqual(p,before);
+});
+
+test('pull-up divider yields LOW, indeterminate and HIGH; invalid snapshot exposes no stale input',()=>{
+ const p=project();p.parts.push(part('r','resistor',10000));
+ connect(p,'uno','d13','r','a');connect(p,'r','b','uno','gnd');
+ const pull={pin:13,configured:true,high:false,mode:'INPUT_PULLUP'};
+ for(const [value,volts,level] of [[10000,1.25,'LOW'],[30000,2.5,'INDETERMINATE'],[90000,3.75,'HIGH']]){
+  p.parts[1].value=value;
+  const a=analyzeGpioOutputs(p,[pull]);assert.ok(a.ok,a.reason);
+  near(a.pullUps[13].volts,volts);assert.equal(a.inputLevels[13],level);
+ }
+ assert.equal(analyzeGpioOutputs(p,[]).inputLevels,undefined);
+ assert.equal(analyzeGpioOutputs(p,[{...pull,high:true}]).inputLevels,undefined);
+});

@@ -3,6 +3,7 @@ import { analyzeDC, type LedMeasurement } from './dc-analysis.js';
 import { buildNetlist } from './netlist.js';
 import { UNO_DIGITAL_PINS } from './uno-pin-layout.js';
 import type { UnoPinFrame } from './uno-preview.js';
+import { classifyUnoInput, type UnoInputLevel } from './gpio-input.js';
 import { UNO_HIGH_VOLTS, UNO_DRIVER_OHMS, UNO_RECOMMENDED_MILLIAMPS } from './gpio-d13.js';
 
 export interface GpioOutputReading {
@@ -25,6 +26,8 @@ export interface GpioOutputAnalysis {
   highImpedance?:Partial<Record<number,{volts:number|null}>>;
   /** Wired configured pull-ups: terminal voltage and current from internal rail. */
   pullUps?:Partial<Record<number,{volts:number;milliAmps:number}>>;
+  /** Only wired, explicitly configured inputs. Classification uses raw solved volts. */
+  inputLevels?:Partial<Record<number,UnoInputLevel>>;
   leds:Record<string,LedMeasurement>;
   warnings:string[];
 }
@@ -152,11 +155,13 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
     if(!Number.isFinite(milliAmps))return unsupported('Invalid 5V socket current');
     power5V={volts:Number(volts.toFixed(5)),milliAmps:Number(milliAmps.toFixed(4))};
   }
+  const inputLevels:NonNullable<GpioOutputAnalysis['inputLevels']>={};
   const highImpedance:NonNullable<GpioOutputAnalysis['highImpedance']>={};
   for(const p of highZ){
     const node=sourceGraph.netOf({componentId:openId!,pinId:openPins.get(p.id)!});
     const volts=node===null?undefined:solved.netVoltages.get(node);
     highImpedance[p.pin]={volts:volts!==undefined&&Number.isFinite(volts)?Number(volts.toFixed(5)):null};
+    if(levels.get(p.pin)?.mode==='INPUT')inputLevels[p.pin]=classifyUnoInput(volts??null);
   }
   const pullUpReadings:NonNullable<GpioOutputAnalysis['pullUps']>={};
   for(const p of pullUps){
@@ -165,7 +170,9 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
     if(volts===undefined||!Number.isFinite(volts))return unsupported('GPIO pull-up voltage could not be resolved');
     const milliAmps=(UNO_HIGH_VOLTS-volts)/UNO_PULLUP_OHMS*1000;
     pullUpReadings[p.pin]={volts:Number(volts.toFixed(5)),milliAmps:Number(milliAmps.toFixed(4))};
+    inputLevels[p.pin]=classifyUnoInput(volts);
   }
   return {ok:true,reason:'Joint GPIO DC snapshot (5V / 25 ohms per output)',pins,leds:solved.leds,warnings,
-    ...(power5V?{power5V}:{}),...(highZ.length?{highImpedance}:{}),...(pullUps.length?{pullUps:pullUpReadings}:{})};
+    ...(power5V?{power5V}:{}),...(highZ.length?{highImpedance}:{}),...(pullUps.length?{pullUps:pullUpReadings}:{}),
+    ...(Object.keys(inputLevels).length?{inputLevels}:{})};
 }

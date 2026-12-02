@@ -1570,7 +1570,7 @@ test('wired unconfigured D13 and floating GPIO readouts remain high-Z until stop
 });
 
 
-test('fixed INPUT mode changes board and inspector state without inventing a digital level',async({page})=>{
+test('fixed INPUT mode separates board mode and solved digital input level',async({page})=>{
  await page.goto('/');
  const parts=[{id:'a1',kind:'arduino',x:100,y:200,rotation:0}];
  const wires=[{id:'w1',from:{componentId:'a1',pinId:'d13'},to:{componentId:'a1',pinId:'gnd'},color:'#35b65d'}];
@@ -1584,10 +1584,12 @@ test('fixed INPUT mode changes board and inspector state without inventing a dig
  await page.locator('[data-action="uno-time-next"]').click();
  await expect(page.locator('#uno-time-exact')).toHaveValue('5');
  await expect(level).toHaveText('INPUT · 高阻态');await expect(board).toHaveAttribute('data-level','INPUT');
+ await expect(page.locator('[data-gpio-input-level="13"]')).toHaveAttribute('data-level','LOW');
  await expect(page.locator('[data-gpio-high-z-pin="13"]')).toHaveText('0.000V');
  await expect(page.locator('[data-gpio-drive-pin="13"]')).toHaveCount(0);
  await page.locator('[data-action="uno-time-prev"]').click();
  await expect(level).toHaveText('未配置');await expect(board).toHaveAttribute('data-level','UNCONFIGURED');
+ await expect(page.locator('[data-gpio-input-level="13"]')).toHaveCount(0);
  await page.locator('[data-action="uno-preview-stop"]').click();
  await expect(page.locator('[data-gpio-high-z-pin]')).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
@@ -1609,6 +1611,7 @@ test('fixed INPUT_PULLUP updates board mode and weak current at setup cursor',as
  await expect(board).toHaveAttribute('data-level','INPUT_PULLUP');
  await expect(page.locator('#uno-level')).toContainText('INPUT_PULLUP');
  await expect(reading).toHaveText('0.000V · 0.167mA');
+ await expect(page.locator('[data-gpio-input-level="13"]')).toHaveAttribute('data-level','LOW');
  await expect(page.locator('[data-gpio-drive-pin="13"]')).toHaveCount(0);
  await expect(page.locator('[data-gpio-high-z-pin="13"]')).toHaveCount(0);
  await page.locator('[data-action="uno-time-prev"]').click();
@@ -1616,5 +1619,38 @@ test('fixed INPUT_PULLUP updates board mode and weak current at setup cursor',as
  await expect(page.locator('[data-gpio-high-z-pin="13"]')).toHaveText('0.000V');
  await page.locator('[data-action="uno-preview-stop"]').click();
  await expect(reading).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});
+
+test('Uno input logic readouts follow output timeline, keep uncertain and floating states separate, and clear on stop',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},
+  {id:'r',kind:'resistor',x:400,y:150,rotation:0,value:30000},
+  {id:'f',kind:'resistor',x:400,y:350,rotation:0,value:1000}];
+ const wires=[
+  {id:'w1',from:{componentId:'uno',pinId:'d6'},to:{componentId:'uno',pinId:'a0'},color:'#35b65d'},
+  {id:'w2',from:{componentId:'uno',pinId:'d8'},to:{componentId:'r',pinId:'a'},color:'#35b65d'},
+  {id:'w3',from:{componentId:'r',pinId:'b'},to:{componentId:'uno',pinId:'gnd'},color:'#273748'},
+  {id:'w4',from:{componentId:'uno',pinId:'d7'},to:{componentId:'f',pinId:'a'},color:'#35b65d'},
+  {id:'w5',from:{componentId:'f',pinId:'b'},to:{componentId:'uno',pinId:'a1'},color:'#35b65d'}];
+ const code='void setup(){pinMode(6,OUTPUT);pinMode(A0,INPUT);pinMode(7,INPUT);pinMode(8,INPUT_PULLUP);}void loop(){digitalWrite(6,HIGH);delay(10);digitalWrite(6,LOW);delay(10);}';
+ await page.locator('#file').setInputFiles({name:'input-bands.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Input bands',parts,wires,code}))});
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const level=(pin:number)=>page.locator('[data-gpio-input-level="'+pin+'"]');
+ await expect(level(14)).toHaveAttribute('data-level','HIGH');
+ await expect(level(7)).toHaveAttribute('data-level','FLOATING');
+ await expect(level(8)).toHaveAttribute('data-level','INDETERMINATE');
+ await expect(level(15)).toHaveCount(0);await expect(level(6)).toHaveCount(0);
+ await page.locator('[data-action="uno-time-next"]').click();
+ await expect(page.locator('#uno-time-exact')).toHaveValue('10');
+ await expect(level(14)).toHaveAttribute('data-level','LOW');
+ await expect(level(7)).toHaveAttribute('data-level','FLOATING');
+ await expect(level(8)).toHaveAttribute('data-level','INDETERMINATE');
+ await page.locator('[data-action="uno-time-prev"]').click();
+ await expect(level(14)).toHaveAttribute('data-level','HIGH');
+ await page.locator('[data-action="uno-preview-stop"]').click();
+ await expect(page.locator('[data-gpio-input-level]')).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
