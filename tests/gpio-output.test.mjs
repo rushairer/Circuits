@@ -325,3 +325,21 @@ test('branch refuses feedback and unresolved input instead of inventing an outpu
  connect(p,'uno','a0','uno','d6');
  assert.equal(compileUnoCircuitPreview(p).ok,false);
 });
+
+test('switch preview recompiles at the retained cursor and can recover from a feedback failure',async()=>{
+ const {refreshUnoSwitchPreview,analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();p.parts.push({...part('sw','switch'),closed:false});branch(p,'d6','1',330);
+ connect(p,'uno','a0','sw','a');connect(p,'sw','b','uno','d6');
+ p.code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ const open=structuredClone(p),first=refreshUnoSwitchPreview(p,37);
+ assert.ok(first.preview.ok,first.preview.reason);assert.equal(first.timeMs,37);
+ assert.equal(first.preview.inputBranch.inputHigh,true);
+ assert.equal(analyzeUnoGpioPreview(p,sampleUnoPreview(first.preview,37)).leds.l1.lit,false);
+ assert.deepEqual(p,open);
+ p.parts.find(x=>x.id==='sw').closed=true;
+ const closed=structuredClone(p),failed=refreshUnoSwitchPreview(p,first.timeMs);
+ assert.equal(failed.preview.ok,false);assert.equal(failed.timeMs,37);assert.deepEqual(p,closed);
+ const recovered=refreshUnoSwitchPreview(open,failed.timeMs);
+ assert.deepEqual(recovered,first);assert.equal(refreshUnoSwitchPreview(open,999999).timeMs,5000);
+});

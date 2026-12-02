@@ -1,4 +1,5 @@
 import type { Project } from '../model.js';
+import { clampUnoTimelineTime } from './uno-timeline.js';
 import { analyzeGpioD13, hasUnsupportedUnoWiring } from './gpio-d13.js';
 import { analyzeGpioOutputs, type GpioOutputAnalysis } from './gpio-output.js';
 import { compileUnoPreview, sampleUnoPreview, sampleUnoSerial, type UnoPreviewFrame, type UnoPreviewResult } from './uno-preview.js';
@@ -64,4 +65,12 @@ export function compileUnoCircuitPreview(project:Project):UnoPreviewResult {
   const level=analysis?.ok?analysis.inputLevels?.[pin]:undefined;
   return level==='HIGH'||level==='LOW'?level:null;
  });
+}
+
+/** Recompile against the new switch snapshot, not the previous branch result.
+ * Preserve the cursor on failure so reopening the switch can recover it.
+ * This is a static reconstruction, not chronological input-event replay. */
+export function refreshUnoSwitchPreview(project:Project,timeMs:number):{preview:UnoPreviewResult;timeMs:number} {
+ const preview=compileUnoCircuitPreview(project);
+ return {preview,timeMs:preview.ok?clampUnoTimelineTime(preview,timeMs)??0:timeMs};
 }

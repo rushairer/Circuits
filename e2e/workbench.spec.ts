@@ -1699,3 +1699,39 @@ test('fixed input branch drives a wired LED for open and closed switch snapshots
   await page.locator('button[data-action="code"]').first().click();
  }
 });
+
+test('active fixed input branch switches re-solve without restarting, preserve cursor and save one undoable edit',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'sw',kind:'switch',x:400,y:100,rotation:0,closed:false},
+  {id:'r1',kind:'resistor',x:400,y:300,rotation:0,value:330},{id:'l1',kind:'led',x:650,y:300,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','uno','a0','sw','a'),wire('w2','sw','b','uno','gnd'),wire('w3','uno','d6','r1','a'),wire('w4','r1','b','l1','anode'),wire('w5','l1','cathode','uno','gnd')];
+ const code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ for(const feedback of [false,true]){
+  wires[1].to.pinId=feedback?'d6':'gnd';
+  await page.locator('#file').setInputFiles({name:'live-switch.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Live switch',parts,wires,code}))});
+  const before=await saved();
+  await page.locator('button[data-action="code"]').click();
+  await page.locator('[data-action="uno-preview-run"]').click();
+  const toggle=page.locator('[data-action="uno-switch-toggle"][data-switch-id="sw"]'),cursor=page.locator('#uno-time-exact'),glow=page.locator('[data-gpio-glow="l1"]');
+  await cursor.fill('37');await cursor.press('Tab');
+  await expect(cursor).toHaveValue('37');await expect(glow).toHaveAttribute('opacity','0');
+  await toggle.click();await expect(toggle).toBeFocused();await expect(toggle).toHaveAttribute('aria-pressed','true');
+  const closed=await saved(),expected=structuredClone(before);expected.parts.find((p:{id:string})=>p.id==='sw').closed=true;
+  expect(closed).toEqual(expected);
+  if(feedback){
+   await expect(page.locator('#uno-preview')).toContainText('此草图暂不支持预览');
+   await expect(glow).toHaveCount(0);await expect(cursor).toHaveCount(0);
+  }else{
+   await expect(cursor).toHaveValue('37');await expect(page.locator('[data-uno-gpio="6"]')).toHaveText('HIGH');
+   await expect(glow).toHaveAttribute('opacity','0.28');
+  }
+  await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','false');
+  await expect(cursor).toHaveValue('37');await expect(glow).toHaveAttribute('opacity','0');expect(await saved()).toEqual(before);
+  await page.locator('.topbar [data-action="undo"]').click();expect(await saved()).toEqual(closed);
+  await expect(toggle).toHaveCount(0);await expect(glow).toHaveCount(0);
+  await page.locator('.topbar [data-action="redo"]').click();expect(await saved()).toEqual(before);
+  await page.locator('.topbar [data-action="code"]').click();
+ }
+});

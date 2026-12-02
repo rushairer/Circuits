@@ -24,7 +24,7 @@ import { demo, validProject, parts, labels, pins, size, type Project, type Kind,
 import { evaluate } from './core/simulator.js';
 import { unoTimelineEnd,clampUnoTimelineTime,stepUnoTimeline } from './core/uno-timeline.js';
 import { sampleUnoPreview, type UnoPreviewResult, type UnoSerialSnapshot } from './core/uno-preview.js';
-import { analyzeUnoGpioPreview, hasUnoExternalWiring, sampleUnoSerialWithInputs, compileUnoCircuitPreview } from './core/gpio-preview.js';
+import { analyzeUnoGpioPreview, hasUnoExternalWiring, sampleUnoSerialWithInputs, compileUnoCircuitPreview, refreshUnoSwitchPreview } from './core/gpio-preview.js';
 import type { GpioOutputAnalysis } from './core/gpio-output.js';
 import { analyzeDC, type DcAnalysis } from './core/dc-analysis.js';
 import { analyzeRC, type RcAnalysis, type RcSample } from './core/rc-transient.js';
@@ -109,6 +109,8 @@ let workspaceView:WorkspaceView='circuit';
 let scopeCapacitorId='';
 let unoPreview:UnoPreviewResult|null=null;
 let unoPreviewTimeMs=0;
+// Retain switch controls after a failed re-solve so the user can recover.
+let unoSwitchPreviewActive=false;
 let lastGpio:GpioOutputAnalysis|null=null;
 let persistOK=true;
 let showProjects=false;
@@ -167,7 +169,7 @@ const save=()=>profileEditorPhase('persistence',()=>{
    persistOK=true;
  }catch(error){persistOK=false;console.warn('Circuit project could not be persisted',error)}
 });
-function resetUnoPreview(){unoPreview=null;unoPreviewTimeMs=0;lastGpio=null;}
+function resetUnoPreview(){unoPreview=null;unoPreviewTimeMs=0;lastGpio=null;unoSwitchPreviewActive=false;}
 /** In-progress wires are UI-only; project JSON receives only completed connections. */
 function clearWireDraft(){
  wiring=null;wiringBends=[];wiringCursor=null;wiringHover=null;wireDrag=null;
@@ -181,11 +183,16 @@ function openWorkspace(id:string){
  selection=null;wirePickCycle=null;selectedBend=null;segmentDrag=null;selectedIds.clear();selectedWireIds.clear();selectedNoteId=null;notePlacement=false;notesVisible=true;noteDrag=null;marquee=null;panDrag=null;clearWireDraft();drag=null;bendDrag=null;endpointDrag=null;showProjects=false;showExamples=false;showCode=false;isRunning=false;scopeOpen=false;bomOpen=false;schematicOpen=false;workspaceView='circuit';scopeCapacitorId='';rcConvergence=null;resetUnoPreview();undo=[];redo=[];
  save();render();
 }
-function commit(before:Project,nudge=false){
+function commit(before:Project,nudge=false,refreshBranch=false){
+ const switchPreviewTime=refreshBranch&&unoSwitchPreviewActive?unoPreviewTimeMs:null;
  const incremental=nudge&&!circuitNetFocus&&canPatchNudge();
  circuitNetFocus=null;
  wirePickCycle=null;clearWireDraft();resetUnoPreview();rcConvergence=null;
  project=profileEditorPhase('contact-reconcile',()=>reconcileInsertions(project));undo.push(before);if(undo.length>50)undo.shift();redo=[];save();
+ if(switchPreviewTime!==null){
+   const refreshed=refreshUnoSwitchPreview(project,switchPreviewTime);
+   unoPreview=refreshed.preview;unoPreviewTimeMs=refreshed.timeMs;unoSwitchPreviewActive=true;
+ }
  if(!incremental||!patchNudge(before))render();
 }
 /** Presentation-only edits preserve active simulator/previews; they have no electrical effect. */
@@ -323,11 +330,20 @@ function unoSerialMarkup():string {
    '<small id="uno-serial-status">'+(reading.truncated?'较早日志已截断，仅显示最近 40 行':'按时间光标展示 setup / loop 的确定性输出')+
    '；支持字面量及 loop 中串口 digitalRead；按当前接线重建日志，非历史开关记录。方括号表示无法确定的读取（含求解预算限制）。</small></section>';
 }
+/** A switch state is a normal saved/undoable project edit, not a runtime event log. */
+function unoSwitchControls():string {
+ if(!unoSwitchPreviewActive)return '';
+ const wired=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
+ const switches=project.parts.filter(p=>p.kind==='switch'&&wired.has(p.id));
+ if(!switches.length)return '';
+ return '<section id="uno-live-switches" aria-label="输入开关"><strong>输入开关</strong><small>切换后按当前接线重新计算整个固定分支，保留时间光标；开关状态保存到工程，可撤销（撤销会结束预览）。不记录历史事件。</small>'+
+  switches.map(p=>'<button type="button" data-action="uno-switch-toggle" data-switch-id="'+escape(p.id)+'" aria-pressed="'+Boolean(p.closed)+'">'+escape(p.name||p.id)+' · '+(p.closed?'闭合':'断开')+'</button>').join('')+'</section>';
+}
 function unoPreviewMarkup():string {
  if(!unoPreview)return '';
  if(!unoPreview.ok)return '<section id="uno-preview" class="uno-preview-panel" role="status">'+
    '<strong>此草图暂不支持预览</strong><p>'+escape(unoPreview.reason)+'</p>'+
-   '<small>不会执行任意 Arduino C++，也不会向浏览器注入代码。</small></section>';
+   '<small>不会执行任意 Arduino C++，也不会向浏览器注入代码。</small>'+unoSwitchControls()+'</section>';
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return '';
  const end=unoTimelineEnd(unoPreview),d13Level=unoBoardLevel(frame.gpio,13);
@@ -340,7 +356,7 @@ function unoPreviewMarkup():string {
     const level=unoBoardLevel(frame.gpio,p.pin);
     return '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+level+'">'+UNO_BOARD_LEVEL_TEXT[level]+'</b></span>';
    }).join('')+'</div><small>全部数字 GPIO 可接线并联合求解受支持的直流负载；未配置 / INPUT 的接线引脚为理想高阻态；接线 INPUT / INPUT_PULLUP 显示端子电压的保守逻辑判定；未配置引脚不推断输入。板卡小灯：灰色未配置、蓝色 INPUT、浅绿色 INPUT_PULLUP、深色 LOW、黄色 HIGH。</small>':'')+
-   (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；改变开关或接线后需重新运行预览。</small>':'')+
+   (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；切换开关自动重新求解，其他电气编辑结束预览。</small>':'')+unoSwitchControls()+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
@@ -1927,12 +1943,18 @@ function handleClick(e:CanvasClick){
  case 'schematic-bend-reset':applySchematicBend(true);break;
  case 'schematic-approach-reset':applySchematicBend(false,false,true);break;
  case 'schematic-bend-via':applySchematicBend(false,true);break;
+ case 'uno-switch-toggle':
  case 'quick-toggle-switch':
  case 'toggle-switch':{
-   const c=project.parts.find(p=>p.id===selection);
+   const live=a.dataset.action==='uno-switch-toggle';
+   if(live&&(!unoSwitchPreviewActive||!showCode))break;
+   const c=project.parts.find(p=>p.id===(live?a.dataset.switchId:selection));
    if(workspaceView==='circuit'&&c?.kind==='switch'){
      const next=changePartProperties(project,c.id,[{field:'switch-state',raw:String(!c.closed)}]);
-     if(next&&next!==project){const before=copy();project=next;rcTimeIndex=0;commit(before);}
+     if(next&&next!==project){
+       const before=copy();project=next;rcTimeIndex=0;commit(before,false,unoSwitchPreviewActive);
+       if(live)app.querySelector<HTMLElement>('[data-action="uno-switch-toggle"][data-switch-id="'+c.id+'"]')?.focus();
+     }
    }
    break;
  }
@@ -2031,6 +2053,7 @@ function handleClick(e:CanvasClick){
    const boards=project.parts.filter(p=>p.kind==='arduino').length;
    unoPreview=boards===1?compileUnoCircuitPreview(project):
      {ok:false,reason:'当前仅支持一块 Arduino Uno 的时序预览；请先保留恰好一块板卡'};
+   unoSwitchPreviewActive=Boolean(unoPreview.ok&&unoPreview.inputBranch);
    unoPreviewTimeMs=0;render();break;
  }
  case 'uno-preview-stop':resetUnoPreview();render();break;
