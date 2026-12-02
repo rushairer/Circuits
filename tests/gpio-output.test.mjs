@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {blankProject,validProject} from '../.test-dist/model.js';
+import {analyzeGpioOutputs} from '../.test-dist/core/gpio-output.js';
+import {analyzeGpioD13} from '../.test-dist/core/gpio-d13.js';
+
+const part=(id,kind,value)=>({id,kind,x:0,y:0,rotation:0,...(value===undefined?{}:{value})});
+const project=()=>({...blankProject(),parts:[part('uno','arduino')],wires:[]});
+const connect=(p,a,ap,b,bp)=>p.wires.push({id:'w'+p.wires.length,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+const frame=(...entries)=>entries.map(([pin,high,configured=true])=>({pin,high,configured}));
+const near=(actual,expected,tolerance=.001)=>assert.ok(Math.abs(actual-expected)<tolerance,actual+' vs '+expected);
+const branch=(p,pin,id,ohms)=>{
+ p.parts.push(part('r'+id,'resistor',ohms),part('l'+id,'led'));
+ connect(p,'uno',pin,'r'+id,'a');connect(p,'r'+id,'b','l'+id,'anode');connect(p,'l'+id,'cathode','uno','gnd');
+};
+
+test('independent D6 and A0 LED branches switch together without modifying the project',()=>{
+ const p=project();branch(p,'d6','1',330);branch(p,'a0','2',470);
+ const before=structuredClone(p);
+ assert.ok(validProject(p));
+ const a=analyzeGpioOutputs(p,frame([6,true],[14,false],[13,true]));
+ assert.ok(a.ok,a.reason);assert.equal(a.leds.l1.lit,true);assert.equal(a.leds.l2.lit,false);
+ near(a.pins[6].milliAmps,a.leds.l1.currentMilliAmps);near(a.pins[14].milliAmps,0);
+ assert.equal(a.pins[13],undefined);
+ const b=analyzeGpioOutputs(p,frame([6,false],[14,true]));
+ assert.ok(b.ok,b.reason);assert.equal(b.leds.l1.lit,false);assert.equal(b.leds.l2.lit,true);
+ near(b.pins[14].milliAmps,b.leds.l2.currentMilliAmps);assert.deepEqual(p,before);
+});
+
+test('HIGH-to-LOW resistor load uses both output impedances and signed currents without external GND',()=>{
+ const p=project();p.parts.push(part('r','resistor',450));
+ connect(p,'uno','d6','r','a');connect(p,'r','b','uno','a0');
+ const a=analyzeGpioOutputs(p,frame([6,true],[14,false]));
+ assert.ok(a.ok,a.reason);near(a.pins[6].milliAmps,10);near(a.pins[14].milliAmps,-10);
+ const b=analyzeGpioOutputs(p,frame([6,false],[14,true]));
+ assert.ok(b.ok,b.reason);near(b.pins[6].milliAmps,-10);near(b.pins[14].milliAmps,10);
+});
+
+test('equal-level outputs on one net share current, opposite outputs reject direct contention',()=>{
+ const p=project();p.parts.push(part('r','resistor',1000));
+ connect(p,'uno','d6','r','a');connect(p,'uno','a0','r','a');connect(p,'r','b','uno','gnd');
+ const a=analyzeGpioOutputs(p,frame([6,true],[14,true]));
+ assert.ok(a.ok,a.reason);near(a.pins[6].milliAmps,5000/1012.5/2);near(a.pins[14].milliAmps,a.pins[6].milliAmps);
+ const b=analyzeGpioOutputs(p,frame([6,true],[14,false]));
+ assert.equal(b.ok,false);assert.match(b.reason,/Opposing/);assert.deepEqual(b.pins,{});assert.deepEqual(b.leds,{});
+});
+
+test('breadboard and ideal switch continuity detects HIGH short before solving',()=>{
+ const p=project();p.parts.push(part('bb','breadboard'),{...part('s','switch'),closed:true});
+ connect(p,'uno','d6','bb','hole-a-1');connect(p,'bb','hole-b-1','s','a');connect(p,'s','b','uno','gnd');
+ const a=analyzeGpioOutputs(p,frame([6,true]));
+ assert.equal(a.ok,false);assert.match(a.reason,/shorted to GND/);
+ p.parts.find(x=>x.id==='s').closed=false;
+ const b=analyzeGpioOutputs(p,frame([6,true]));assert.ok(b.ok,b.reason);near(b.pins[6].milliAmps,0);
+});
+
+test('resistive source/sink overload is reported independently and preserves signed current',()=>{
+ const p=project();p.parts.push(part('r','resistor',50));
+ connect(p,'uno','d6','r','a');connect(p,'r','b','uno','a0');
+ const a=analyzeGpioOutputs(p,frame([6,true],[14,false]));
+ assert.ok(a.ok,a.reason);near(a.pins[6].milliAmps,50);near(a.pins[14].milliAmps,-50);
+ assert.ok(a.warnings.some(w=>w.includes('D6')&&w.includes('20mA')));
+ assert.ok(a.warnings.some(w=>w.includes('A0')&&w.includes('20mA')));
+});
+
+test('missing configuration, duplicate frames, external supply, 5V and missing return fail without readings',()=>{
+ const p=project();branch(p,'d6','1',330);
+ for(const f of [[],frame([6,true,false]),frame([6,true],[6,false]),frame([20,true])]){
+  const a=analyzeGpioOutputs(p,f);assert.equal(a.ok,false);assert.deepEqual(a.pins,{});assert.deepEqual(a.leds,{});
+ }
+ p.parts.push(part('battery','battery',9));assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/Independent batteries/);p.parts.pop();
+ connect(p,'uno','v5','r1','a');assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/5V/);p.wires.pop();
+ p.wires.pop();assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/GND return/);
+});
+
+test('D13 single-output results agree with legacy model and synthetic IDs do not collide',()=>{
+ const p=project();branch(p,'d13','1',330);
+ p.parts.find(x=>x.id==='r1').id='__uno_rail';p.wires[0].to.componentId='__uno_rail';p.wires[1].from.componentId='__uno_rail';
+ for(const high of [true,false]){
+  const legacy=analyzeGpioD13(p,high),joint=analyzeGpioOutputs(p,frame([13,high]));
+  assert.ok(legacy.ok,legacy.reason);assert.ok(joint.ok,joint.reason);
+  near(joint.pins[13].milliAmps,legacy.driverMilliAmps);assert.deepEqual(joint.leds.l1,legacy.leds.l1);
+ }
+});

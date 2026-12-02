@@ -1,0 +1,108 @@
+import { validProject, type Endpoint, type Project, type Wire, type Part } from '../model.js';
+import { analyzeDC, type LedMeasurement } from './dc-analysis.js';
+import { buildNetlist } from './netlist.js';
+import { UNO_DIGITAL_PINS } from './uno-pin-layout.js';
+import type { UnoPinFrame } from './uno-preview.js';
+import { UNO_HIGH_VOLTS, UNO_DRIVER_OHMS, UNO_RECOMMENDED_MILLIAMPS } from './gpio-d13.js';
+
+export interface GpioOutputReading {
+  high:boolean;
+  /** Positive = sourcing, negative = sinking, through the output impedance. */
+  milliAmps:number;
+}
+export interface GpioOutputAnalysis {
+  ok:boolean;
+  reason:string;
+  pins:Partial<Record<number,GpioOutputReading>>;
+  leds:Record<string,LedMeasurement>;
+  warnings:string[];
+}
+const unsupported=(reason:string):GpioOutputAnalysis=>({ok:false,reason,pins:{},leds:{},warnings:[]});
+
+/** One common ideal 5V rail, with a separate 25-ohm branch for each wired
+ * configured output. Solve all loads together, not one GPIO at a time.
+ * This is a static educational snapshot, not an AVR or power-supply model.
+ * Unconfigured wired pins, external supplies and V5 wiring remain unsupported.
+ * The synthesized circuit is transient and must never enter project history.
+ */
+export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[]):GpioOutputAnalysis {
+  if(!validProject(project))return unsupported('Invalid circuit project');
+  const unos=project.parts.filter(p=>p.kind==='arduino');
+  if(unos.length!==1)return unsupported('Exactly one Uno is required');
+  if(project.parts.some(p=>p.kind==='battery'))return unsupported('Independent batteries are not supported');
+  const uno=unos[0];
+  const levels=new Map<number,UnoPinFrame>();
+  for(const entry of frame){
+    if(!Number.isInteger(entry.pin)||entry.pin<0||entry.pin>=UNO_DIGITAL_PINS.length||
+       levels.has(entry.pin)||typeof entry.configured!=='boolean'||typeof entry.high!=='boolean')
+      return unsupported('Invalid or duplicate GPIO state');
+    levels.set(entry.pin,entry);
+  }
+  const endpoints=project.wires.flatMap(w=>[w.from,w.to]);
+  const wiredPins=new Set(endpoints.filter(e=>e.componentId===uno.id).map(e=>e.pinId));
+  if(wiredPins.has('v5'))return unsupported('5V socket power model is not supported yet');
+  const wiredParts=new Set(endpoints.map(e=>e.componentId));
+  const supported=new Set(['arduino','resistor','led','breadboard','switch','multimeter','ammeter']);
+  if(project.parts.some(p=>wiredParts.has(p.id)&&!supported.has(p.kind)))
+    return unsupported('Connected peripheral has no supported DC model');
+  const outputs=UNO_DIGITAL_PINS.filter(p=>wiredPins.has(p.id));
+  if(!outputs.length)return unsupported('No wired GPIO outputs');
+  if(outputs.some(p=>!levels.get(p.pin)?.configured))return unsupported('Wired GPIO is not configured as OUTPUT');
+  if(outputs.length===1&&!wiredPins.has('gnd'))return unsupported('A single output requires a wired GND return');
+  const graph=buildNetlist(project);
+  if(graph.warnings.length)return unsupported(graph.warnings.join('; '));
+  const ground=graph.netOf({componentId:uno.id,pinId:'gnd'});
+  const netLevels=new Map<string,boolean>();
+  for(const p of outputs){
+    const net=graph.netOf({componentId:uno.id,pinId:p.id}),high=levels.get(p.pin)!.high;
+    if(net===null)return unsupported('Invalid GPIO terminal');
+    if(high&&net===ground)return unsupported(p.label+' HIGH is directly shorted to GND');
+    if(netLevels.has(net)&&netLevels.get(net)!==high)return unsupported('Opposing GPIO outputs share a directly connected net');
+    netLevels.set(net,high);
+  }
+
+  const ids=new Set([...project.parts.map(p=>p.id),...project.wires.map(w=>w.id)]);
+  const allocate=(prefix:string)=>{
+    let id=prefix;
+    for(let i=1;ids.has(id);i++)id=prefix+i;
+    ids.add(id);return id;
+  };
+  const batteryId=allocate('__uno_rail');
+  const driverIds=new Map<string,string>();
+  const parts:Part[]=project.parts.filter(p=>p.id!==uno.id).map(p=>({...p}));
+  parts.push({id:batteryId,kind:'battery',x:0,y:0,rotation:0,value:UNO_HIGH_VOLTS});
+  const internal:Wire[]=[];
+  for(const p of outputs){
+    const id=allocate('__uno_driver_'+p.id);
+    driverIds.set(p.id,id);
+    parts.push({id,kind:'resistor',x:0,y:0,rotation:0,value:UNO_DRIVER_OHMS});
+    internal.push({id:allocate('__uno_link_'+p.id),color:'#dd8844',
+      from:{componentId:batteryId,pinId:levels.get(p.pin)!.high?'positive':'negative'},
+      to:{componentId:id,pinId:'a'}});
+  }
+  const remap=(e:Endpoint):Endpoint=>{
+    if(e.componentId!==uno.id)return {...e};
+    return e.pinId==='gnd'?{componentId:batteryId,pinId:'negative'}:
+      {componentId:driverIds.get(e.pinId)!,pinId:'b'};
+  };
+  const source:Project={schemaVersion:2,name:project.name,code:project.code,parts,
+    wires:[...project.wires.map(w=>({...w,from:remap(w.from),to:remap(w.to)})),...internal],
+    insertions:project.insertions?.map(i=>({...i}))};
+  if(!validProject(source))return unsupported('Expanded GPIO circuit exceeds model limits');
+  const solved=analyzeDC(source);
+  if(!solved.ok)return unsupported('GPIO DC analysis failed: '+solved.reason);
+  const pins:Partial<Record<number,GpioOutputReading>>={},warnings=[...solved.warnings];
+  const sourceGraph=buildNetlist(source);
+  for(const p of outputs){
+    const id=driverIds.get(p.id)!;
+    const a=sourceGraph.netOf({componentId:id,pinId:'a'}),b=sourceGraph.netOf({componentId:id,pinId:'b'});
+    const va=a===null?undefined:solved.netVoltages.get(a),vb=b===null?undefined:solved.netVoltages.get(b);
+    if(va===undefined||vb===undefined)return unsupported('GPIO output voltage could not be resolved');
+    const current=(va-vb)/UNO_DRIVER_OHMS*1000;
+    if(!Number.isFinite(current))return unsupported('Invalid GPIO current');
+    pins[p.pin]={high:levels.get(p.pin)!.high,milliAmps:Number(current.toFixed(4))};
+    if(Math.abs(current)>UNO_RECOMMENDED_MILLIAMPS)
+      warnings.push(p.label+' exceeds the +/-20mA educational reference; no damage model');
+  }
+  return {ok:true,reason:'Joint GPIO DC snapshot (5V / 25 ohms per output)',pins,leds:solved.leds,warnings};
+}
