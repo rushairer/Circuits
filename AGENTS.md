@@ -211,3 +211,8 @@
 - Board sockets are not synthetic electronic devices. The schematic includes only explicitly used board contacts and their existing internal connected strips/rails (and inserted leads). A 0Ω closed switch short and finite-resistance contact switch remain distinct via the shared netlist. Reject diagram generation beyond bounded limits; never ship partial misleading networks.
 - `src/ui/schematic-panel.ts` contains original safe SVG symbols/labels and a read-only focus-contained modal. Both in-page SVG and downloaded SVG must remain inert with escaped imported names. Viewing/exporting cannot modify the project, simulation, undo or netlist.
 - The output is an initial network-faithful visualization, not a verified pixel-identical Autodesk schematic auto-router; schematic symbols and routing geometry require separate authentic UI/source-reference parity tests.
+
+## Joint Uno GPIO preview integration (alpha.11)
+- `src/core/gpio-preview.ts` is the workbench adapter: retain legacy D13 behavior for D13-only circuits; route additional wired sockets through `analyzeGpioOutputs` with the complete sampled pin frame. Rendering and time navigation must share this adapter.
+- Per-pin currents are signed (positive source, negative sink); show only computed readings and never glow an external LED on a failed snapshot. Setup-time unconfigured wired pins remain unsupported, not silently grounded. 5V socket power, independent batteries, input/high-Z, PWM/ADC and AVR execution are separate tasks.
+- Keep the old D13 API and test selector, avoid persisted synthetic sources or preview history, and require actual Netlist/DC, browser and Pages gates before claiming integration acceptance.

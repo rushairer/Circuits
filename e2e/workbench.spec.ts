@@ -1427,7 +1427,7 @@ test('Arduino non-D13 outputs update independently with wireable sockets and log
  await expect(d6).toHaveText('HIGH');await expect(a0).toHaveText('未配置');
  await expect(page.locator('#uno-level')).toHaveText('未配置');
  await expect(page.locator('#gpio-external-status')).toHaveCount(0);
- await expect(page.locator('#uno-preview')).toContainText('外接负载求解仍仅支持 D13');
+ await expect(page.locator('#uno-preview')).toContainText('全部数字 GPIO 可接线并联合求解');
  await next.click();await expect(exact).toHaveValue('5');await expect(a0).toHaveText('HIGH');
  await next.click();await expect(exact).toHaveValue('12');
  await next.click();await expect(exact).toHaveValue('15');await expect(d6).toHaveText('LOW');await expect(a0).toHaveText('HIGH');
@@ -1479,6 +1479,43 @@ test('new Uno GPIO socket connects a real wire and exposes unsupported load diag
  await page.locator('#code').fill('void setup(){pinMode(6,OUTPUT);}void loop(){digitalWrite(6,HIGH);delay(10);digitalWrite(6,LOW);delay(10);}');
  await page.locator('[data-action="uno-preview-run"]').click();
  await expect(page.locator('[data-uno-gpio="6"]')).toHaveText('HIGH');
- await expect(page.locator('#gpio-external-status')).toContainText('尚未提供外接电气模型');
+ await expect(page.locator('#gpio-external-status')).toContainText('暂不支持 Arduino GPIO 与独立电池混合供电');
  await expect(page.locator('[data-gpio-glow]')).toHaveAttribute('opacity','0');
+});
+
+test('joint GPIO snapshot drives two wired LEDs with independent currents, setup diagnostics and no project mutation',async({page})=>{
+ await page.goto('/');
+ await page.locator('button[data-action="sample"]').click();
+ await page.locator('[data-load-example="gpio-d13-led"]').click();
+ const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ p.parts=[{id:'a1',kind:'arduino',x:100,y:200,rotation:0},
+  {id:'r1',kind:'resistor',x:400,y:160,rotation:0,value:330},{id:'l1',kind:'led',x:650,y:160,rotation:0},
+  {id:'r2',kind:'resistor',x:400,y:360,rotation:0,value:470},{id:'l2',kind:'led',x:650,y:360,rotation:0}];
+ p.wires=[];p.insertions=[];p.notes=[];
+ const connect=(a:string,ap:string,b:string,bp:string)=>p.wires.push({id:'w'+p.wires.length,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ for(const [pin,id] of [['d6','1'],['a0','2']]){
+  connect('a1',pin,'r'+id,'a');connect('r'+id,'b','l'+id,'anode');connect('l'+id,'cathode','a1','gnd');
+ }
+ p.code='void setup(){pinMode(6,OUTPUT);digitalWrite(6,HIGH);delay(5);pinMode(A0,OUTPUT);}'+
+ 'void loop(){digitalWrite(6,HIGH);digitalWrite(A0,LOW);delay(10);digitalWrite(6,LOW);digitalWrite(A0,HIGH);delay(10);}';
+ await page.locator('#file').setInputFiles({name:'joint-gpio.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(p))});
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const status=page.locator('#gpio-external-status'),exact=page.locator('#uno-time-exact');
+ const led=(id:string)=>page.locator('.item[data-part="'+id+'"] [data-gpio-glow]');
+ const current=(pin:number)=>page.locator('[data-gpio-drive-pin="'+pin+'"]');
+ const seek=async(ms:number)=>{await exact.fill(String(ms));await exact.press('Tab');};
+ await expect(status).toContainText('尚未配置为 OUTPUT');
+ await expect(current(6)).toHaveCount(0);await expect(led('l1')).toHaveAttribute('opacity','0');
+ await seek(5);await expect(status).toContainText('多 GPIO 联合直流快照');
+ await expect(current(6)).toContainText('+');await expect(current(14)).toHaveText('0.000mA');
+ await expect(led('l1')).toHaveAttribute('opacity','0.28');await expect(led('l2')).toHaveAttribute('opacity','0');
+ await seek(15);await expect(current(6)).toHaveText('0.000mA');await expect(current(14)).toContainText('+');
+ await expect(led('l1')).toHaveAttribute('opacity','0');await expect(led('l2')).toHaveAttribute('opacity','0.28');
+ await seek(0);await expect(status).toContainText('尚未配置为 OUTPUT');
+ await expect(current(14)).toHaveCount(0);await expect(led('l2')).toHaveAttribute('opacity','0');
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+ await page.locator('[data-action="uno-preview-stop"]').click();
+ await expect(page.locator('[data-gpio-glow]')).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });

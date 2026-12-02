@@ -82,3 +82,34 @@ test('D13 single-output results agree with legacy model and synthetic IDs do not
   near(joint.pins[13].milliAmps,legacy.driverMilliAmps);assert.deepEqual(joint.leds.l1,legacy.leds.l1);
  }
 });
+
+test('workbench adapter follows one-time setup and independent LED output snapshots',async()=>{
+ const {analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {compileUnoPreview,sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();branch(p,'d6','1',330);branch(p,'a0','2',470);
+ const code='void setup(){pinMode(6,OUTPUT);digitalWrite(6,HIGH);delay(5);pinMode(A0,OUTPUT);}'+
+ 'void loop(){digitalWrite(6,HIGH);digitalWrite(A0,LOW);delay(10);digitalWrite(6,LOW);digitalWrite(A0,HIGH);delay(10);}';
+ const compiled=compileUnoPreview(code);assert.ok(compiled.ok,compiled.reason);
+ const before=structuredClone(p);
+ const at=ms=>analyzeUnoGpioPreview(p,sampleUnoPreview(compiled,ms));
+ const unconfigured=at(0);assert.equal(unconfigured.ok,false);assert.match(unconfigured.reason,/OUTPUT/);assert.deepEqual(unconfigured.pins,{});assert.deepEqual(unconfigured.leds,{});
+ const a=at(5);assert.ok(a.ok,a.reason);assert.equal(a.leds.l1.lit,true);assert.equal(a.leds.l2.lit,false);
+ const b=at(15);assert.ok(b.ok,b.reason);assert.equal(b.leds.l1.lit,false);assert.equal(b.leds.l2.lit,true);
+ assert.deepEqual(at(25),a);assert.deepEqual(p,before);
+});
+
+test('workbench adapter keeps legacy D13 and exposes signed joint currents and explicit conflicts',async()=>{
+ const {analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const p=project();branch(p,'d13','1',330);
+ const legacy=analyzeGpioD13(p,true);
+ const snapshot={d13Configured:true,high:true,gpio:frame([13,true])};
+ const a=analyzeUnoGpioPreview(p,snapshot);
+ assert.ok(a.ok,a.reason);assert.equal(a.pins[13].milliAmps,legacy.driverMilliAmps);assert.deepEqual(a.leds,legacy.leds);
+ assert.equal(analyzeUnoGpioPreview(p,{...snapshot,d13Configured:false}),null);
+ const q=project();q.parts.push(part('r','resistor',50));connect(q,'uno','d6','r','a');connect(q,'r','b','uno','a0');
+ const joint={d13Configured:false,high:false,gpio:frame([6,true],[14,false])};
+ const b=analyzeUnoGpioPreview(q,joint);
+ assert.ok(b.ok,b.reason);near(b.pins[6].milliAmps,50);near(b.pins[14].milliAmps,-50);assert.ok(b.warnings.some(w=>w.includes('A0')&&w.includes('20mA')));
+ connect(q,'uno','d6','uno','a0');
+ const conflict=analyzeUnoGpioPreview(q,joint);assert.equal(conflict.ok,false);assert.match(conflict.reason,/输出冲突/);assert.deepEqual(conflict.pins,{});assert.deepEqual(conflict.leds,{});
+});
