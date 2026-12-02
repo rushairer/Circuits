@@ -1,13 +1,13 @@
 import { UNO_PIN_ALIASES,isUnoDigitalPin } from './uno-pin-layout.js';
 /**
  * Sandboxed, deterministic Arduino teaching preview (no AVR/C++ execution).
- * Static grammar only: fixed setup OUTPUT/INPUT pinMode, output digitalWrite, delay, bounded literal
+ * Static grammar only: fixed setup OUTPUT/INPUT/INPUT_PULLUP pinMode, output digitalWrite, delay, bounded literal
  * Serial.begin/print/println and simple static for loops. No eval, variable expressions, user I/O, timers,
  * dynamic imports, general control flow, input/PWM/ADC or external libraries.
  */
 export interface UnoLevelEvent {offsetMs:number;high:boolean}
-export interface UnoPinTimeline {mode?:'INPUT';pin:number;configuredAtMs:number;initialHigh:boolean;setupEvents:UnoLevelEvent[];events:UnoLevelEvent[]}
-export interface UnoPinFrame {mode?:'INPUT';pin:number;configured:boolean;high:boolean}
+export interface UnoPinTimeline {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configuredAtMs:number;initialHigh:boolean;setupEvents:UnoLevelEvent[];events:UnoLevelEvent[]}
+export interface UnoPinFrame {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configured:boolean;high:boolean}
 export interface UnoSerialEvent {offsetMs:number;text:string;newline:boolean}
 export type UnoPreviewResult =
  | {ok:true;periodMs:number;initialHigh:boolean;events:readonly UnoLevelEvent[];
@@ -232,12 +232,12 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
  for(const item of setup.items){
    const args=pinArgs(item.args),pin=pinNumber(args[0]);
    const output=pin===null?undefined:pins.get(pin);
-   if(item.name==='pinMode'&&args.length===2&&pin!==null&&(args[1]==='OUTPUT'||args[1]==='INPUT')){
-     const input=args[1]==='INPUT';
-     if(output&&(output.mode==='INPUT')!==input)return fail('教学预览仅支持 setup 中固定的引脚模式，不支持模式切换');
-     if(!output)pins.set(pin,{pin,configuredAtMs:setupDurationMs,initialHigh:false,setupEvents:[],events:[],...(input?{mode:'INPUT' as const}:{})});
+   if(item.name==='pinMode'&&args.length===2&&pin!==null&&(args[1]==='OUTPUT'||args[1]==='INPUT'||args[1]==='INPUT_PULLUP')){
+     const mode=args[1]==='INPUT'||args[1]==='INPUT_PULLUP'?args[1]:undefined;
+     if(output&&output.mode!==mode)return fail('教学预览仅支持 setup 中固定的引脚模式，不支持模式切换');
+     if(!output)pins.set(pin,{pin,configuredAtMs:setupDurationMs,initialHigh:false,setupEvents:[],events:[],...(mode?{mode}:{})});
    }
-   else if(item.name==='digitalWrite'&&args.length===2&&output&&output.mode!=='INPUT'&&
+   else if(item.name==='digitalWrite'&&args.length===2&&output&&output.mode===undefined&&
      (args[1]==='HIGH'||args[1]==='LOW')){
      output.initialHigh=args[1]==='HIGH';output.setupEvents.push({offsetMs:setupDurationMs,high:output.initialHigh});
    }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
@@ -252,15 +252,15 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
    }
    else if((item.name==='Serial.print'||item.name==='Serial.println')&&
      serialBaud!==null&&serialLiteral(item.args)!==null){}
-   else return fail('setup 仅支持 Uno 数字引脚的固定 OUTPUT/INPUT 模式、输出 digitalWrite、整数 delay、Serial.begin 和字面量 Serial.print/println');
+   else return fail('setup 仅支持 Uno 数字引脚的固定 OUTPUT/INPUT/INPUT_PULLUP 模式、输出 digitalWrite、整数 delay、Serial.begin 和字面量 Serial.print/println');
  }
- if(!pins.size&&serialBaud===null)return fail('setup 必须配置数字引脚 OUTPUT/INPUT，或先执行 Serial.begin');
+ if(!pins.size&&serialBaud===null)return fail('setup 必须配置数字引脚 OUTPUT/INPUT/INPUT_PULLUP，或先执行 Serial.begin');
  if(serialBaud!==null&&(pins.has(0)||pins.has(1)))return fail('串口预览与 D0/D1 GPIO 配置不能同时使用');
  let offset=0;
  for(const item of loop.items){
    const args=pinArgs(item.args),pin=pinNumber(args[0]);
    const output=pin===null?undefined:pins.get(pin);
-   if(item.name==='digitalWrite'&&args.length===2&&output&&output.mode!=='INPUT'&&
+   if(item.name==='digitalWrite'&&args.length===2&&output&&output.mode===undefined&&
      (args[1]==='HIGH'||args[1]==='LOW')){
      output.events.push({offsetMs:offset,high:args[1]==='HIGH'});
    }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
@@ -282,7 +282,7 @@ export function compileUnoPreview(source:string):UnoPreviewResult {
    events.reduce((n,e)=>n+e.text.length,0);
  if(textSize(setupSerial)>1024||textSize(loopSerial)>1024)
    return fail('每段串口预览输出内容不得超过 1024 字符');
- const gpio=[...pins.values()].sort((a,b)=>a.pin-b.pin),d13=gpio.find(p=>p.pin===13&&p.mode!=='INPUT');
+ const gpio=[...pins.values()].sort((a,b)=>a.pin-b.pin),d13=gpio.find(p=>p.pin===13&&p.mode===undefined);
  // Keep the legacy D13 projection for the existing external-load model.
  return {
    ok:true,periodMs:offset,initialHigh:d13?.initialHigh??false,events:d13?.events??[],
@@ -305,9 +305,9 @@ export function sampleUnoPreview(result:UnoPreviewResult,elapsedMs:number):UnoPr
      if(event.offsetMs>phaseMs)break;
      high=event.high;
    }
-   return {pin:pin.pin,configured,high:configured&&high,...(configured&&pin.mode==='INPUT'?{mode:'INPUT' as const}:{})};
+   return {pin:pin.pin,configured,high:configured&&high,...(configured&&pin.mode!==undefined?{mode:pin.mode}:{})};
  });
- const d13=gpio.find(p=>p.pin===13&&p.mode!=='INPUT');
+ const d13=gpio.find(p=>p.pin===13&&p.mode===undefined);
  return {elapsedMs:ms,phaseMs,cycle,high:d13?.high??false,stage:initializing?'setup':'loop',d13Configured:d13?.configured??false,gpio};
 }
 

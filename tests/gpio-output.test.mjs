@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankProject,validProject} from '../.test-dist/model.js';
-import {analyzeGpioOutputs} from '../.test-dist/core/gpio-output.js';
+import {analyzeGpioOutputs,UNO_PULLUP_OHMS} from '../.test-dist/core/gpio-output.js';
 import {analyzeGpioD13} from '../.test-dist/core/gpio-d13.js';
 
 const part=(id,kind,value)=>({id,kind,x:0,y:0,rotation:0,...(value===undefined?{}:{value})});
@@ -210,4 +210,46 @@ test('explicit INPUT is electrically open and never routed to the legacy D13 dri
  assert.ok(a.ok,a.reason);near(a.pins[6].milliAmps,0);near(a.highImpedance[14].volts,5);
  assert.equal(a.pins[14],undefined);
  assert.equal(analyzeGpioOutputs(q,[{pin:14,configured:true,high:true,mode:'INPUT'}]).ok,false);
+});
+
+test('wired INPUT_PULLUP is a weak source, not an OUTPUT or ideal high-Z',()=>{
+ const p=project();p.parts.push(part('r','resistor',10000));
+ connect(p,'uno','d6','r','a');connect(p,'r','b','uno','gnd');
+ const before=structuredClone(p),pull={pin:6,configured:true,high:false,mode:'INPUT_PULLUP'};
+ const a=analyzeGpioOutputs(p,[pull]);assert.ok(a.ok,a.reason);
+ near(a.pullUps[6].volts,5*10000/(10000+UNO_PULLUP_OHMS));
+ near(a.pullUps[6].milliAmps,5000/(10000+UNO_PULLUP_OHMS));
+ assert.deepEqual(a.pins,{});assert.equal(a.highImpedance,undefined);
+ const b=analyzeGpioOutputs(p,[]);assert.ok(b.ok,b.reason);near(b.highImpedance[6].volts,0);
+ assert.equal(b.pullUps,undefined);assert.deepEqual(p,before);
+ const invalid=analyzeGpioOutputs(p,[{...pull,high:true}]);assert.equal(invalid.ok,false);
+ assert.equal(invalid.pullUps,undefined);
+});
+
+test('pull-up to ground or LOW output is a valid weak-current path, not a hard short',()=>{
+ const p=project(),pull={pin:13,configured:true,high:false,mode:'INPUT_PULLUP'};
+ connect(p,'uno','d13','uno','gnd');
+ const a=analyzeGpioOutputs(p,[pull]);assert.ok(a.ok,a.reason);
+ near(a.pullUps[13].volts,0);near(a.pullUps[13].milliAmps,5000/UNO_PULLUP_OHMS);
+ p.wires=[];connect(p,'uno','d13','uno','d6');
+ const b=analyzeGpioOutputs(p,[pull,...frame([6,false])]);assert.ok(b.ok,b.reason);
+ near(b.pullUps[13].volts,5*25/(UNO_PULLUP_OHMS+25));
+ near(b.pins[6].milliAmps,-5000/(UNO_PULLUP_OHMS+25));
+ const c=analyzeGpioOutputs(p,[pull,...frame([6,true])]);assert.ok(c.ok,c.reason);
+ near(c.pullUps[13].volts,5);near(c.pullUps[13].milliAmps,0);
+});
+
+test('pull-up adapter switches from floating to referenced voltage at setup event',async()=>{
+ const {compileUnoPreview,sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const {analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const p=project();p.parts.push(part('r','resistor',10000));
+ connect(p,'uno','d13','r','a');connect(p,'r','b','uno','a0');
+ const r=compileUnoPreview('void setup(){delay(5);pinMode(13,INPUT_PULLUP);}void loop(){delay(10);}');
+ assert.ok(r.ok,r.reason);
+ const a=analyzeUnoGpioPreview(p,sampleUnoPreview(r,0));assert.ok(a.ok,a.reason);
+ assert.equal(a.highImpedance[13].volts,null);
+ const b=analyzeUnoGpioPreview(p,sampleUnoPreview(r,5));assert.ok(b.ok,b.reason);
+ near(b.pullUps[13].volts,5);near(b.pullUps[13].milliAmps,0);
+ near(b.highImpedance[14].volts,5);assert.deepEqual(b.pins,{});
+ assert.deepEqual(analyzeUnoGpioPreview(p,sampleUnoPreview(r,0)),a);
 });

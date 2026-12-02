@@ -12,6 +12,8 @@ export interface GpioOutputReading {
 }
 /** Explicit educational rail impedance; not a calibrated Uno regulator. */
 export const UNO_5V_RAIL_OHMS=0.1;
+/** Fixed nominal teaching pull-up, not a calibrated chip resistance. */
+export const UNO_PULLUP_OHMS=30000;
 export interface GpioOutputAnalysis {
   ok:boolean;
   reason:string;
@@ -21,6 +23,8 @@ export interface GpioOutputAnalysis {
   /** Wired, unconfigured pins are ideal open terminals, not voltage sources.
    * null means the DC model cannot establish a potential relative to GND. */
   highImpedance?:Partial<Record<number,{volts:number|null}>>;
+  /** Wired configured pull-ups: terminal voltage and current from internal rail. */
+  pullUps?:Partial<Record<number,{volts:number;milliAmps:number}>>;
   leds:Record<string,LedMeasurement>;
   warnings:string[];
 }
@@ -31,7 +35,8 @@ const unsupported=(reason:string):GpioOutputAnalysis=>({ok:false,reason,pins:{},
  * This is a static educational snapshot, not an AVR or power-supply model.
  * The wired V5 socket shares the reference through a separate 0.1-ohm
  * teaching branch. Unconfigured wired pins are ideal high-impedance terminals;
- * independent external supplies remain unsupported.
+ * configured wired INPUT_PULLUP pins connect to the rail through 30k ohms.
+ * Independent external supplies remain unsupported.
  * The synthesized circuit is transient and must never enter project history.
  */
 export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[]):GpioOutputAnalysis {
@@ -44,7 +49,7 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   for(const entry of frame){
     if(!Number.isInteger(entry.pin)||entry.pin<0||entry.pin>=UNO_DIGITAL_PINS.length||
        levels.has(entry.pin)||typeof entry.configured!=='boolean'||typeof entry.high!=='boolean'||
-       (entry.mode!==undefined&&(entry.mode!=='INPUT'||!entry.configured||entry.high)))
+       (entry.mode!==undefined&&((entry.mode!=='INPUT'&&entry.mode!=='INPUT_PULLUP')||!entry.configured||entry.high)))
       return unsupported('Invalid or duplicate GPIO state');
     levels.set(entry.pin,entry);
   }
@@ -56,13 +61,14 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   if(project.parts.some(p=>wiredParts.has(p.id)&&!supported.has(p.kind)))
     return unsupported('Connected peripheral has no supported DC model');
   const digital=UNO_DIGITAL_PINS.filter(p=>wiredPins.has(p.id));
-  const outputs=digital.filter(p=>levels.get(p.pin)?.configured===true&&levels.get(p.pin)?.mode!=='INPUT');
+  const outputs=digital.filter(p=>levels.get(p.pin)?.configured===true&&levels.get(p.pin)?.mode===undefined);
+  const pullUps=digital.filter(p=>levels.get(p.pin)?.configured&&levels.get(p.pin)?.mode==='INPUT_PULLUP');
   const highZ=digital.filter(p=>!levels.get(p.pin)?.configured||levels.get(p.pin)?.mode==='INPUT');
   if(!digital.length&&!hasPower)return unsupported('No wired GPIO outputs');
   // Preserve legacy diagnostics for source-only topologies. When an open
   // GPIO is present, explicitly solve open-circuit potentials if referenced.
-  if(!highZ.length&&!hasPower&&outputs.length===1&&!wiredPins.has('gnd'))return unsupported('A single output requires a wired GND return');
-  if(!highZ.length&&hasPower&&!outputs.length&&!wiredPins.has('gnd'))return unsupported('5V supply requires a wired GND or GPIO return');
+  if(!highZ.length&&!pullUps.length&&!hasPower&&outputs.length===1&&!wiredPins.has('gnd'))return unsupported('A single output requires a wired GND return');
+  if(!highZ.length&&!pullUps.length&&hasPower&&!outputs.length&&!wiredPins.has('gnd'))return unsupported('5V supply requires a wired GND or GPIO return');
   const graph=buildNetlist(project);
   if(graph.warnings.length)return unsupported(graph.warnings.join('; '));
   const ground=graph.netOf({componentId:uno.id,pinId:'gnd'});
@@ -101,12 +107,13 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
     internal.push({id:allocate('__uno_5v_link'),color:'#dd8844',
       from:{componentId:batteryId,pinId:'positive'},to:{componentId:powerId,pinId:'a'}});
   }
-  for(const p of outputs){
+  for(const p of [...outputs,...pullUps]){
+    const pullUp=levels.get(p.pin)!.mode==='INPUT_PULLUP';
     const id=allocate('__uno_driver_'+p.id);
     driverIds.set(p.id,id);
-    parts.push({id,kind:'resistor',x:0,y:0,rotation:0,value:UNO_DRIVER_OHMS});
+    parts.push({id,kind:'resistor',x:0,y:0,rotation:0,value:pullUp?UNO_PULLUP_OHMS:UNO_DRIVER_OHMS});
     internal.push({id:allocate('__uno_link_'+p.id),color:'#dd8844',
-      from:{componentId:batteryId,pinId:levels.get(p.pin)!.high?'positive':'negative'},
+      from:{componentId:batteryId,pinId:pullUp||levels.get(p.pin)!.high?'positive':'negative'},
       to:{componentId:id,pinId:'a'}});
   }
   const remap=(e:Endpoint):Endpoint=>{
@@ -151,6 +158,14 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
     const volts=node===null?undefined:solved.netVoltages.get(node);
     highImpedance[p.pin]={volts:volts!==undefined&&Number.isFinite(volts)?Number(volts.toFixed(5)):null};
   }
+  const pullUpReadings:NonNullable<GpioOutputAnalysis['pullUps']>={};
+  for(const p of pullUps){
+    const node=sourceGraph.netOf({componentId:driverIds.get(p.id)!,pinId:'b'});
+    const volts=node===null?undefined:solved.netVoltages.get(node);
+    if(volts===undefined||!Number.isFinite(volts))return unsupported('GPIO pull-up voltage could not be resolved');
+    const milliAmps=(UNO_HIGH_VOLTS-volts)/UNO_PULLUP_OHMS*1000;
+    pullUpReadings[p.pin]={volts:Number(volts.toFixed(5)),milliAmps:Number(milliAmps.toFixed(4))};
+  }
   return {ok:true,reason:'Joint GPIO DC snapshot (5V / 25 ohms per output)',pins,leds:solved.leds,warnings,
-    ...(power5V?{power5V}:{}),...(highZ.length?{highImpedance}:{})};
+    ...(power5V?{power5V}:{}),...(highZ.length?{highImpedance}:{}),...(pullUps.length?{pullUps:pullUpReadings}:{})};
 }

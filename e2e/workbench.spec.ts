@@ -1592,3 +1592,29 @@ test('fixed INPUT mode changes board and inspector state without inventing a dig
  await expect(page.locator('[data-gpio-high-z-pin]')).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+test('fixed INPUT_PULLUP updates board mode and weak current at setup cursor',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'a1',kind:'arduino',x:100,y:200,rotation:0}];
+ const wires=[{id:'w1',from:{componentId:'a1',pinId:'d13'},to:{componentId:'a1',pinId:'gnd'},color:'#35b65d'}];
+ const code='void setup(){delay(5);pinMode(13,INPUT_PULLUP);}void loop(){delay(10);}';
+ await page.locator('#file').setInputFiles({name:'uno-pullup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Uno pull-up',parts,wires,code}))});
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('button[data-action="code"]').click();
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const board=page.locator('.item[data-part="a1"] [data-uno-board-pin="13"]'),reading=page.locator('[data-gpio-pullup-pin="13"]');
+ await expect(board).toHaveAttribute('data-level','UNCONFIGURED');await expect(reading).toHaveCount(0);
+ await page.locator('[data-action="uno-time-next"]').click();
+ await expect(page.locator('#uno-time-exact')).toHaveValue('5');
+ await expect(board).toHaveAttribute('data-level','INPUT_PULLUP');
+ await expect(page.locator('#uno-level')).toContainText('INPUT_PULLUP');
+ await expect(reading).toHaveText('0.000V · 0.167mA');
+ await expect(page.locator('[data-gpio-drive-pin="13"]')).toHaveCount(0);
+ await expect(page.locator('[data-gpio-high-z-pin="13"]')).toHaveCount(0);
+ await page.locator('[data-action="uno-time-prev"]').click();
+ await expect(reading).toHaveCount(0);
+ await expect(page.locator('[data-gpio-high-z-pin="13"]')).toHaveText('0.000V');
+ await page.locator('[data-action="uno-preview-stop"]').click();
+ await expect(reading).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});

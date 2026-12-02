@@ -271,7 +271,6 @@ test('digital output grammar rejects invalid pins, unconfigured writes and UART 
  for(const s of [
   'void setup(){pinMode(20,OUTPUT);}void loop(){delay(1);}',
   'void setup(){pinMode(A6,OUTPUT);}void loop(){delay(1);}',
-  'void setup(){pinMode(2,INPUT_PULLUP);}void loop(){delay(1);}',
   'void setup(){pinMode(2,OUTPUT);}void loop(){digitalWrite(3,HIGH);delay(1);}',
   'void setup(){pinMode(2,OUTPUT);}void loop(){delay(1);digitalWrite(2,HIGH);}',
   'void setup(){pinMode(0,OUTPUT);Serial.begin(9600);}void loop(){delay(1);}',
@@ -294,7 +293,7 @@ test('fixed INPUT mode is timed, non-driving, and distinct from legacy D13 outpu
  const only=compileUnoPreview('void setup(){pinMode(2,INPUT);}void loop(){delay(1);}');
  assert.ok(only.ok,only.reason);
 });
-test('input writes, mode changes, pull-ups and reads remain explicitly unsupported',()=>{
+test('input writes, mode changes and reads remain explicitly unsupported',()=>{
  for(const s of [
   'void setup(){pinMode(2,INPUT);digitalWrite(2,HIGH);}void loop(){delay(1);}',
   'void setup(){pinMode(2,INPUT);}void loop(){digitalWrite(2,LOW);delay(1);}',
@@ -304,4 +303,19 @@ test('input writes, mode changes, pull-ups and reads remain explicitly unsupport
   'void setup(){pinMode(2,INPUT);}void loop(){digitalRead(2);delay(1);}',
   'void setup(){pinMode(0,INPUT);Serial.begin(9600);}void loop(){delay(1);}'
  ])assert.equal(compileUnoPreview(s).ok,false,s);
+});
+
+test('fixed INPUT_PULLUP preserves setup timestamp, rejects writes and mode changes',()=>{
+ const r=compileUnoPreview('void setup(){delay(5);pinMode(13,INPUT_PULLUP);pinMode(A0,INPUT_PULLUP);delay(2);}void loop(){delay(10);}');
+ assert.ok(r.ok,r.reason);assert.equal(r.d13Configured,false);
+ assert.deepEqual(sampleUnoPreview(r,4).gpio.find(p=>p.pin===13),{pin:13,configured:false,high:false});
+ for(const ms of [5,7,17,100]){
+  const f=sampleUnoPreview(r,ms);
+  assert.equal(f.d13Configured,false);assert.equal(f.high,false);
+  assert.deepEqual(f.gpio.find(p=>p.pin===13),{pin:13,configured:true,high:false,mode:'INPUT_PULLUP'});
+  assert.equal(f.gpio.find(p=>p.pin===14).mode,'INPUT_PULLUP');
+ }
+ for(const setup of ['pinMode(2,INPUT_PULLUP);digitalWrite(2,HIGH);','pinMode(2,INPUT_PULLUP);pinMode(2,INPUT);','pinMode(2,INPUT);pinMode(2,INPUT_PULLUP);','pinMode(2,OUTPUT);pinMode(2,INPUT_PULLUP);','pinMode(0,INPUT_PULLUP);Serial.begin(9600);'])
+  assert.equal(compileUnoPreview('void setup(){'+setup+'}void loop(){delay(1);}').ok,false);
+ assert.equal(compileUnoPreview('void setup(){pinMode(2,INPUT_PULLUP);}void loop(){digitalWrite(2,LOW);delay(1);}').ok,false);
 });
