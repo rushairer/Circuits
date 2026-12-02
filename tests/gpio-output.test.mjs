@@ -63,10 +63,14 @@ test('resistive source/sink overload is reported independently and preserves sig
  assert.ok(a.warnings.some(w=>w.includes('A0')&&w.includes('20mA')));
 });
 
-test('missing configuration, duplicate frames, external supply and missing return fail without readings',()=>{
+test('invalid frames, external supply and missing return fail without readings; unconfigured is open',()=>{
  const p=project();branch(p,'d6','1',330);
- for(const f of [[],frame([6,true,false]),frame([6,true],[6,false]),frame([20,true])]){
+ for(const f of [frame([6,true],[6,false]),frame([20,true])]){
   const a=analyzeGpioOutputs(p,f);assert.equal(a.ok,false);assert.deepEqual(a.pins,{});assert.deepEqual(a.leds,{});
+ }
+ for(const f of [[],frame([6,true,false])]){
+  const a=analyzeGpioOutputs(p,f);assert.ok(a.ok,a.reason);assert.deepEqual(a.pins,{});
+  assert.equal(a.leds.l1.lit,false);near(a.highImpedance[6].volts,0);
  }
  p.parts.push(part('battery','battery',9));assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/Independent batteries/);p.parts.pop();
  p.wires.pop();assert.match(analyzeGpioOutputs(p,frame([6,true])).reason,/GND return/);
@@ -91,7 +95,10 @@ test('workbench adapter follows one-time setup and independent LED output snapsh
  const compiled=compileUnoPreview(code);assert.ok(compiled.ok,compiled.reason);
  const before=structuredClone(p);
  const at=ms=>analyzeUnoGpioPreview(p,sampleUnoPreview(compiled,ms));
- const unconfigured=at(0);assert.equal(unconfigured.ok,false);assert.match(unconfigured.reason,/OUTPUT/);assert.deepEqual(unconfigured.pins,{});assert.deepEqual(unconfigured.leds,{});
+ const unconfigured=at(0);assert.ok(unconfigured.ok,unconfigured.reason);assert.match(unconfigured.reason,/高阻态/);
+ assert.equal(unconfigured.leds.l1.lit,true);assert.equal(unconfigured.leds.l2.lit,false);
+ assert.equal(unconfigured.pins[14],undefined);near(unconfigured.highImpedance[14].volts,0);
+ near(unconfigured.pins[6].milliAmps,unconfigured.leds.l1.currentMilliAmps);
  const a=at(5);assert.ok(a.ok,a.reason);assert.equal(a.leds.l1.lit,true);assert.equal(a.leds.l2.lit,false);
  const b=at(15);assert.ok(b.ok,b.reason);assert.equal(b.leds.l1.lit,false);assert.equal(b.leds.l2.lit,true);
  assert.deepEqual(at(25),a);assert.deepEqual(p,before);
@@ -104,7 +111,9 @@ test('workbench adapter keeps legacy D13 and exposes signed joint currents and e
  const snapshot={d13Configured:true,high:true,gpio:frame([13,true])};
  const a=analyzeUnoGpioPreview(p,snapshot);
  assert.ok(a.ok,a.reason);assert.equal(a.pins[13].milliAmps,legacy.driverMilliAmps);assert.deepEqual(a.leds,legacy.leds);
- assert.equal(analyzeUnoGpioPreview(p,{...snapshot,d13Configured:false}),null);
+ const open=analyzeUnoGpioPreview(p,{...snapshot,d13Configured:false,high:false,gpio:frame([13,false,false])});
+ assert.ok(open.ok,open.reason);assert.deepEqual(open.pins,{});near(open.highImpedance[13].volts,0);assert.equal(open.leds.l1.lit,false);
+ assert.equal(analyzeUnoGpioPreview(project(),{...snapshot,d13Configured:false,high:false,gpio:[]}),null);
  const q=project();q.parts.push(part('r','resistor',50));connect(q,'uno','d6','r','a');connect(q,'r','b','uno','a0');
  const joint={d13Configured:false,high:false,gpio:frame([6,true],[14,false])};
  const b=analyzeUnoGpioPreview(q,joint);
@@ -130,7 +139,8 @@ test('5V and GPIO sink share one DC solution without a separate wired GND',()=>{
  assert.ok(a.ok,a.reason);near(a.power5V.milliAmps,10);near(a.pins[6].milliAmps,-10);near(a.power5V.volts,4.999);
  const b=analyzeGpioOutputs(p,frame([6,true]));
  assert.ok(b.ok,b.reason);near(b.power5V.milliAmps,0);near(b.pins[6].milliAmps,0);
- const c=analyzeGpioOutputs(p,frame([6,false,false]));assert.equal(c.ok,false);assert.equal(c.power5V,undefined);
+ const c=analyzeGpioOutputs(p,frame([6,false,false]));assert.ok(c.ok,c.reason);
+ near(c.power5V.milliAmps,0);near(c.highImpedance[6].volts,5);assert.deepEqual(c.pins,{});
 });
 
 test('5V direct short via breadboard or LOW output is rejected without stale measurements',()=>{
@@ -152,4 +162,30 @@ test('5V-only preview with Serial setup lights the LED independently of loop tim
  const a=analyzeUnoGpioPreview(p,sampleUnoPreview(code,0)),b=analyzeUnoGpioPreview(p,sampleUnoPreview(code,20));
  assert.ok(a.ok,a.reason);assert.equal(a.leds.l1.lit,true);near(a.power5V.milliAmps,a.leds.l1.currentMilliAmps);
  assert.deepEqual(a,b);assert.deepEqual(a.pins,{});
+});
+
+
+test('high-Z pins preserve independent floating, grounded and externally driven nodes',()=>{
+ const p=project();p.parts.push(part('r','resistor',1000),part('floating','resistor',330));
+ connect(p,'uno','v5','r','a');connect(p,'r','b','uno','d6');
+ connect(p,'uno','a0','uno','gnd');connect(p,'uno','d7','floating','a');
+ connect(p,'uno','d8','floating','b');
+ const before=structuredClone(p),a=analyzeGpioOutputs(p,[]);
+ assert.ok(a.ok,a.reason);assert.deepEqual(a.pins,{});near(a.highImpedance[6].volts,5);near(a.highImpedance[14].volts,0);
+ assert.equal(a.highImpedance[7].volts,null);assert.equal(a.highImpedance[8].volts,null);
+ near(a.power5V.milliAmps,0);assert.deepEqual(p,before);
+ const b=analyzeGpioOutputs(p,frame([6,false]));
+ assert.ok(b.ok,b.reason);near(b.pins[6].milliAmps,-5000/1025.1);assert.equal(b.highImpedance[6],undefined);
+ assert.equal(b.highImpedance[7].volts,null);
+ assert.deepEqual(analyzeGpioOutputs(p,[]),a);
+});
+
+test('two wires on a high-Z pin keep their net union without creating a driver',()=>{
+ const p=project();p.parts.push(part('r','resistor',450));
+ connect(p,'uno','d6','uno','d7');connect(p,'uno','d7','r','a');connect(p,'r','b','uno','a0');
+ const a=analyzeGpioOutputs(p,frame([6,true],[14,false]));
+ assert.ok(a.ok,a.reason);near(a.pins[6].milliAmps,10);near(a.pins[14].milliAmps,-10);
+ near(a.highImpedance[7].volts,4.75);assert.equal(a.pins[7],undefined);
+ const b=analyzeGpioOutputs(p,frame([6,true],[7,false],[14,false]));
+ assert.equal(b.ok,false);assert.match(b.reason,/Opposing/);assert.equal(b.highImpedance,undefined);
 });
