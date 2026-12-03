@@ -28,6 +28,12 @@ export function buildNetlist(doc:Project,pressedButtons?:ReadonlySet<string>):Ne
       const group=c.kind==='breadboard'?groupForBreadboard(pinId):null;
       if(group){const x=first.get(group);if(x)uf.union(key,x);else first.set(group,key)}
     }
+    // Four-pin SPST-NO tactile package: each pair is permanently common.
+    // Keep the legacy a/b endpoints on opposite contact groups.
+    if(c.kind==='pushbutton'){
+      const key=(pinId:string)=>terminalKey({componentId:c.id,pinId});
+      uf.union(key('a'),key('a2'));uf.union(key('b'),key('b2'));
+    }
     if((c.kind==='switch'&&c.closed&&(c.contactOhms??0)===0)||
        (c.kind==='pushbutton'&&pressedButtons?.has(c.id)))uf.union(terminalKey({componentId:c.id,pinId:'a'}),terminalKey({componentId:c.id,pinId:'b'}));
     /* pins are deliberately stable across toggles */

@@ -1832,3 +1832,48 @@ test('Arduino physical button cap holds the same contact with the code panel clo
  await page.locator('[data-action="uno-preview-run"]').click();await expect(cap).toHaveCount(1);
  await page.locator('[data-action="uno-preview-stop"]').click();await expect(cap).toHaveCount(0);
 });
+
+test('four-pin tactile button can be wired through secondary sockets and retains saved endpoints',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'pb',kind:'pushbutton',x:400,y:100,rotation:0},
+  {id:'r1',kind:'resistor',x:400,y:300,rotation:0,value:330},{id:'l1',kind:'led',x:650,y:300,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w3','uno','d6','r1','a'),wire('w4','r1','b','l1','anode'),wire('w5','l1','cathode','uno','gnd')];
+ const code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ await page.locator('#file').setInputFiles({name:'four-pin.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Four pin',parts,wires,code}))});
+ const button=page.locator('.item[data-part="pb"]');
+ await expect(button.locator('.pin')).toHaveCount(4);
+ for(const pin of ['a','a2','b','b2']){
+  const socket=button.locator('.pin[data-pin="'+pin+'"]');
+  const hit=await socket.evaluate(el=>{
+   const r=el.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.getAttribute('data-pin');
+  });
+  expect(hit).toBe(pin);
+ }
+ await page.locator('.item[data-part="uno"] .pin[data-pin="a0"]').click();
+ await button.locator('.pin[data-pin="a2"]').click();
+ await button.locator('.pin[data-pin="b2"]').click();
+ await page.locator('.item[data-part="uno"] .pin[data-pin="gnd"]').click();
+ const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ const before=await saved();
+ expect(before.wires).toHaveLength(5);
+ expect(before.wires[3].to).toEqual({componentId:'pb',pinId:'a2'});
+ expect(before.wires[4].from).toEqual({componentId:'pb',pinId:'b2'});
+ await page.locator('#tab-schematic').click();
+ const terminal=(pin:string)=>page.locator('.schematic-svg [data-terminal="pb::'+pin+'"]');
+ const a=await terminal('a').getAttribute('data-schematic-net'),b=await terminal('b').getAttribute('data-schematic-net');
+ expect(a).not.toBe(b);expect(a).not.toBe('NC');expect(b).not.toBe('NC');
+ await expect(terminal('a2')).toHaveAttribute('data-schematic-net',a!);
+ await expect(terminal('b2')).toHaveAttribute('data-schematic-net',b!);
+ await page.locator('#tab-circuit').click();
+ await page.locator('.topbar [data-action="code"]').click();
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const control=page.locator('button[data-uno-momentary="pb"]'),glow=page.locator('[data-gpio-glow="l1"]');
+ await expect(glow).toHaveAttribute('opacity','0');
+ await control.focus();await page.keyboard.down('Space');
+ await expect(glow).toHaveAttribute('opacity','0.28');
+ await page.keyboard.up('Space');await expect(glow).toHaveAttribute('opacity','0');
+ expect(await saved()).toEqual(before);
+ await page.reload();expect(await saved()).toEqual(before);
+});

@@ -34,7 +34,7 @@ export function portSchematic(diagram:SchematicDiagram):PortLayout|null {
  let unused=0,nextBase=FIRST;
  for(const component of sorted){
   const ids=Object.keys(pins[component.kind]);
-  if(component.kind==='breadboard'||ids.length<2||ids.length>(component.kind==='arduino'?22:3)||component.terminals.length!==ids.length)return null;
+  if(component.kind==='breadboard'||ids.length<2||ids.length>(component.kind==='arduino'?22:component.kind==='pushbutton'?4:3)||component.terminals.length!==ids.length)return null;
   const base=nextBase,columnWidth=INNER_TRACK+(ids.length-1)*TRACK_GAP+COLUMN_GUARD;
   const tracks:PortTrack[]=[];
   for(let i=0;i<ids.length;i++){

@@ -395,3 +395,36 @@ test('legacy D13 and battery DC use the same runtime momentary contact',async()=
   assert.ok(result.ok,result.reason);assert.equal(result.leds.l.lit,state===pressed);
  }
 });
+
+test('four-pin tactile switch permanently joins pairs and uses secondary terminals in real GPIO solver',async()=>{
+ const {buildNetlist}=await import('../.test-dist/core/netlist.js');
+ const {validProject,pins}=await import('../.test-dist/model.js');
+ const {refreshUnoSwitchPreview,analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();p.parts.push({...part('pb','pushbutton'),closed:true});branch(p,'d6','1',330);
+ connect(p,'uno','a0','pb','a2');connect(p,'pb','b2','uno','gnd');
+ p.code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ const before=structuredClone(p);
+ assert.equal(validProject(p),true);
+ assert.deepEqual(pins.pushbutton.a,[0,65]);assert.deepEqual(pins.pushbutton.b,[110,65]);
+ const key=pinId=>({componentId:'pb',pinId});
+ for(const pressed of [new Set(),new Set(['pb']),new Set()]){
+  const active=pressed.has('pb'),g=buildNetlist(p,pressed);
+  assert.equal(g.netOf(key('a')),g.netOf(key('a2')));
+  assert.equal(g.netOf(key('b')),g.netOf(key('b2')));
+  assert.equal(g.netOf(key('a'))===g.netOf(key('b')),active);
+  const r=refreshUnoSwitchPreview(p,37,pressed);
+  assert.ok(r.preview.ok,r.preview.reason);
+  const a=analyzeUnoGpioPreview(p,sampleUnoPreview(r.preview,37),pressed);
+  assert.ok(a.ok,a.reason);assert.equal(a.leds.l1.lit,active);
+  assert.equal(a.inputLevels[14],active?'LOW':'HIGH');
+ }
+ const invalid=structuredClone(p);invalid.wires.find(w=>w.to.componentId==='pb').to.pinId='a3';
+ assert.equal(validProject(invalid),false);assert.deepEqual(p,before);
+});
+test('four-pin permanent pairs can bypass a button or short a GPIO even when released',()=>{
+ const p=project();p.parts.push(part('pb','pushbutton'));
+ connect(p,'uno','d6','pb','a');connect(p,'pb','a2','uno','gnd');
+ const open=analyzeGpioOutputs(p,frame([6,true]));
+ assert.equal(open.ok,false);assert.match(open.reason,/shorted to GND/);
+});

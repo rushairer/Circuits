@@ -458,7 +458,7 @@ function art(c:Part,liveMomentary=false){
  if(c.kind==='pushbutton'){
    const pressed=liveMomentary&&momentary.pressed.has(c.id);
    const control=liveMomentary?'<g data-uno-momentary="'+escape(c.id)+'" role="button" tabindex="0" aria-label="'+escape((c.name||c.id)+' · 按住导通，松开断开')+'" aria-pressed="'+pressed+'" style="touch-action:none;cursor:pointer;user-select:none"><title>按住导通，松开断开</title>':'<g>';
-   return '<path d="M0 65H28M82 65H110" stroke="#a7b0b9" stroke-width="5"/><rect x="23" y="26" width="65" height="65" rx="8" fill="#59646b"/>'+control+
+   return '<path d="M0 65H28M82 65H110M0 35H28M82 35H110" stroke="#a7b0b9" stroke-width="5"/><rect x="23" y="26" width="65" height="65" rx="8" fill="#59646b"/>'+control+
     '<circle cx="55" cy="57" r="'+(pressed?19:22)+'" fill="'+(pressed?'#963d34':'#d96153')+'"/><circle cx="55" cy="53" r="12" fill="'+(pressed?'#be5c51':'#ea877e')+'"/></g>';
  }
  if(c.kind==='potentiometer')return '<path d="M0 90H34M86 90H120M60 75v33" stroke="#a6b4bb" stroke-width="4"/><circle cx="60" cy="54" r="42" fill="#2d8cbb"/><circle cx="60" cy="54" r="30" fill="#4dadd2"/><path d="M60 54L82 33" stroke="white" stroke-width="5"/>';
@@ -989,7 +989,7 @@ function side(){
        '非线性 DC 串联电流：'+dcAmp.milliAmps.toFixed(3)+' mA'+(dcAmp.status==='overrange'?'（超过教学量程）':''):
        '尚未获得有效电流读数'):
        '请切换到非线性 DC 或 RC 暂态模式')+
-     '</p><p>本电流表通过 0.1Ω 分流电阻串入回路，正端流向负端为正电流；超过 ±200mA 会提示超量程，不模拟保险丝损坏。不可并接替代电压表。</p>':'') +(c.kind==='capacitor'?'<p>RC 暂态支持单电容解析及 2–6 只电容线性数值积分；非线性/电感未模拟。</p>':'')+(c.kind==='pushbutton'?'<p>双端理想常开按钮：Arduino 预览期间按住红色按钮导通，松开断开。普通 RC 暂态及真实四脚封装尚未支持。</p>':'')+(!['battery','resistor','led','breadboard','switch','capacitor','multimeter','ammeter','pushbutton'].includes(c.kind)?'<p>该元件仅支持可视化与接线，暂未接入电气仿真。</p>':'')+'<button data-action="rotate">旋转 90°</button><button data-action="delete">删除元件</button><button data-action="parts">返回元件库</button></div>';
+     '</p><p>本电流表通过 0.1Ω 分流电阻串入回路，正端流向负端为正电流；超过 ±200mA 会提示超量程，不模拟保险丝损坏。不可并接替代电压表。</p>':'') +(c.kind==='capacitor'?'<p>RC 暂态支持单电容解析及 2–6 只电容线性数值积分；非线性/电感未模拟。</p>':'')+(c.kind==='pushbutton'?'<p>四脚理想常开按钮：a 与 a2、b 与 b2 分别始终导通；Arduino 预览期间按住红色按钮连接两组，松开断开。旧 a/b 接线位置保持不变。普通 RC 暂态与面包板自动插入尚未支持。</p>':'')+(!['battery','resistor','led','breadboard','switch','capacitor','multimeter','ammeter','pushbutton'].includes(c.kind)?'<p>该元件仅支持可视化与接线，暂未接入电气仿真。</p>':'')+'<button data-action="rotate">旋转 90°</button><button data-action="delete">删除元件</button><button data-action="parts">返回元件库</button></div>';
  const componentOptions=COMPONENT_CATEGORIES.map(item=>
    '<option value="'+item.value+'" '+(componentCategory===item.value?'selected':'')+'>'+
    escape(item.label)+'</option>').join('');

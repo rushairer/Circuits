@@ -19,7 +19,8 @@ export function connectedSchematicSymbol(component:SchematicComponent):SymbolArt
   component.kind==='servo'?['signal','positive','negative']:
   component.kind==='led'?['anode','cathode']:
   ['battery','buzzer','multimeter','ammeter'].includes(component.kind)?['positive','negative']:
-  ['resistor','capacitor','switch','pushbutton'].includes(component.kind)?['a','b']:[];
+  component.kind==='pushbutton'?['a','a2','b','b2']:
+  ['resistor','capacitor','switch'].includes(component.kind)?['a','b']:[];
  if(!ids.length||points.size!==ids.length||ids.some(id=>!points.has(id)))return null;
  const rows=ids.map(id=>points.get(id)!.y);
  if(rows.some((y,i)=>!Number.isFinite(y)||(i>0&&y<=rows[i-1])))return null;
@@ -38,6 +39,16 @@ export function connectedSchematicSymbol(component:SchematicComponent):SymbolArt
   art='<rect x="'+left+'" y="'+(top-9)+'" width="47" height="'+(bottom-top+18)+'" rx="2" fill="#fff"/>'+
    label((left+right)/2,mid+3,component.kind==='arduino'?'UNO':'SERVO',8);
   for(const id of ids)lead(id,right);
+ }else if(component.kind==='pushbutton'){
+  // Two permanently common terminal pairs and one normally-open contact.
+  // Keep all four projected pin leads independent; the body shows the unions.
+  for(const id of ids)lead(id,x);
+  const [a,a2,b,b2]=rows;
+  const upper=(a+a2)/2,lower=(b+b2)/2,gap=lower-upper;
+  art=path('M'+x+' '+a+' V'+a2+' M'+x+' '+b+' V'+b2)+
+   path('M'+x+' '+a2+' V'+(upper+gap*0.35)+' M'+x+' '+b+' V'+(lower-gap*0.35))+
+   path('M'+x+' '+(lower-gap*0.35)+' l-13 '+(-gap*0.22))+
+   path('M'+(x-19)+' '+(mid-10)+' v20 M'+(x-26)+' '+mid+' h7');
  }else{
   lead(ids[0],x);lead(ids[ids.length-1],x);
   const normalized=(drawing:string)=>'<g transform="translate('+x+' '+mid+') scale(1 '+((bottom-top)/40)+')">'+drawing+'</g>';
@@ -60,13 +71,11 @@ export function connectedSchematicSymbol(component:SchematicComponent):SymbolArt
     art=normalized(path('M0 -20 V-10 M0 10 V20 M-11 10 H11')+
      '<path d="M-10 -10 H10 L0 10 Z" fill="#fff"/>')+
      path('M'+(x-12)+' '+(mid-2)+' l-9 7 m0 -4 v4 h4 M'+(x-10)+' '+(mid+4)+' l-9 7 m0 -4 v4 h4');break;
-   case 'switch':
-   case 'pushbutton': {
+   case 'switch': {
     const closed=component.kind==='switch'&&component.switchClosed;
     art=normalized(path('M0 -20 V-12 M0 12 V20')+
      circle(0,-9,3)+circle(0,9,3)+
-     path(closed?'M0 -6 V6':'M-1 -6 L-12 6')+
-     (component.kind==='pushbutton'?path('M-17 -9 V9 M-24 0 H-17'):''));
+     path(closed?'M0 -6 V6':'M-1 -6 L-12 6'));
     break;
    }
    case 'multimeter':

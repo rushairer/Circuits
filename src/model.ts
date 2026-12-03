@@ -32,7 +32,7 @@ for(let column=0;column<22;column++){
 export const pins:Record<Kind,Record<string,[number,number]>>={
   battery:{positive:[90,38],negative:[90,100]},resistor:{a:[0,30],b:[140,30]},led:{anode:[0,65],cathode:[110,65]},
   breadboard:breadboardPins,arduino:UNO_WIREABLE_PINS,
-  switch:{a:[0,55],b:[140,55]},pushbutton:{a:[0,65],b:[110,65]},
+  switch:{a:[0,55],b:[140,55]},pushbutton:{a:[0,65],a2:[0,35],b:[110,65],b2:[110,35]},
   potentiometer:{a:[0,90],wiper:[60,108],b:[120,90]},
   capacitor:{a:[0,79],b:[95,79]},buzzer:{positive:[0,90],negative:[110,90]},
   multimeter:{positive:[45,158],negative:[104,158]},ammeter:{positive:[45,158],negative:[104,158]},servo:{signal:[0,75],positive:[0,95],negative:[0,115]}
