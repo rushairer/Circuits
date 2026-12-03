@@ -1772,3 +1772,52 @@ test('Arduino momentary button holds and releases without mutating the saved cir
  await page.locator('[data-action="uno-preview-stop"]').click();
  await expect(control).toHaveCount(0);expect(await saved()).toBe(before);
 });
+
+test('Arduino physical button cap holds the same contact with the code panel closed and restores design mode',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'pb',kind:'pushbutton',x:400,y:100,rotation:0},
+  {id:'r1',kind:'resistor',x:400,y:300,rotation:0,value:330},{id:'l1',kind:'led',x:650,y:300,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','uno','a0','pb','a'),wire('w2','pb','b','uno','gnd'),wire('w3','uno','d6','r1','a'),wire('w4','r1','b','l1','anode'),wire('w5','l1','cathode','uno','gnd')];
+ const code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ await page.locator('#file').setInputFiles({name:'physical-button.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Physical button',parts,wires,code}))});
+ const saved=()=>page.evaluate(()=>localStorage.getItem('circuits-project'));
+ const before=await saved();
+ const part=page.locator('.item[data-part="pb"]'),cap=part.locator('[data-uno-momentary="pb"]'),glow=page.locator('[data-gpio-glow="l1"]');
+ const panel=page.locator('button[data-uno-momentary="pb"]'),toggle=page.locator('.topbar [data-action="code"]');
+ await expect(cap).toHaveCount(0);await expect(part).toHaveAttribute('role','button');
+ await toggle.click();await page.locator('[data-action="uno-preview-run"]').click();
+ await expect(cap).toHaveAttribute('aria-pressed','false');
+ await expect(part).toHaveAttribute('role','group');
+ const state=async(pressed:boolean)=>{
+  await expect(cap).toHaveAttribute('aria-pressed',String(pressed));
+  await expect(glow).toHaveAttribute('opacity',pressed?'0.28':'0');
+  expect(await saved()).toBe(before);
+ };
+ await page.locator('#uno-time-exact').fill('37');await page.locator('#uno-time-exact').press('Tab');
+ await state(false);
+ const center=async()=>cap.evaluate(el=>{
+  const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+  return {x,y,hit:document.elementFromPoint(x,y)?.closest('[data-uno-momentary]')?.getAttribute('data-uno-momentary')};
+ });
+ let p=await center();expect(p.hit).toBe('pb');
+ await page.mouse.move(p.x,p.y);await page.mouse.down();await state(true);
+ await expect(panel).toHaveAttribute('aria-pressed','true');
+ await page.mouse.move(10,10);await page.mouse.up();await state(false);
+ await expect(panel).toHaveAttribute('aria-pressed','false');
+ await expect(page.locator('#uno-time-exact')).toHaveValue('37');
+ await toggle.click();await expect(panel).toHaveCount(0);
+ p=await center();expect(p.hit).toBe('pb');
+ await page.mouse.move(p.x,p.y);await page.mouse.down();await state(true);
+ await page.mouse.up();await state(false);
+ await expect(part).not.toHaveClass(/selected/);
+ await cap.focus();await page.keyboard.down('Space');await state(true);
+ await page.keyboard.press('Escape');await state(false);await page.keyboard.up('Space');
+ await toggle.click();await expect(page.locator('#uno-time-exact')).toHaveValue('37');
+ await page.locator('#code').fill(code+'\n');
+ await expect(cap).toHaveCount(0);await expect(part).toHaveAttribute('role','button');
+ await expect(glow).toHaveCount(0);
+ await page.locator('[data-action="uno-preview-run"]').click();await expect(cap).toHaveCount(1);
+ await page.locator('[data-action="uno-preview-stop"]').click();await expect(cap).toHaveCount(0);
+});
