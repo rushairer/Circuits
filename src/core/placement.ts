@@ -1,7 +1,7 @@
 import { pins, size, type Kind, type Endpoint, type Insertion, type Part, type Project } from '../model.js';
 import { pinWorld, type Point } from './geometry.js';
 
-const supported = new Set<Part['kind']>(['resistor','led']);
+const supported = new Set<Part['kind']>(['resistor','led','pushbutton']);
 const padIds=Object.keys(pins.breadboard).filter(id=>id!=='plus'&&id!=='minus');
 export const isInsertable=(part:Part):boolean=>supported.has(part.kind);
 export interface BreadboardHit { boardId:string;holeId:string;position:Point;distance:number }
@@ -22,11 +22,47 @@ export function nearestBreadboardHole(project:Project,at:Point,radius=7):Breadbo
  return best;
 }
 
+// Preserve the legacy 110x30 lead rectangle; fit all four leads to the
+// actual 18x9 board pitch within a bounded teaching-model tolerance.
+const buttonPins=['a','a2','b','b2'] as const;
+const mainHoleIds=padIds.filter(id=>id.startsWith('hole-'));
+type ButtonHole={holeId:string;position:Point};
+function buttonHoles(board:Part):ButtonHole[]{
+ return mainHoleIds.map(holeId=>({holeId,position:pinWorld({componentId:board.id,pinId:holeId},[board])!}));
+}
+function buttonFit(part:Part,board:Part,holes:readonly ButtonHole[],radius:number):Insertion[]|null{
+ const angle=(part.rotation-board.rotation)*Math.PI/180;
+ if(Math.abs(Math.sin(2*angle))>1e-8)return null;
+ const used=new Set<string>(),out:Insertion[]=[];
+ for(const pinId of buttonPins){
+  const at=pinWorld({componentId:part.id,pinId},[part])!;
+  let best:ButtonHole|null=null,distance=Infinity;
+  for(const hole of holes){
+   const d=Math.hypot(at.x-hole.position.x,at.y-hole.position.y);
+   if(d<distance-1e-9){best=hole;distance=d;}
+  }
+  if(!best||distance>radius||used.has(best.holeId))return null;
+  used.add(best.holeId);out.push({componentId:part.id,pinId,boardId:board.id,holeId:best.holeId});
+ }
+ return out;
+}
+
 /** Materialize spatial physical contacts as explicit pin-to-hole identities. */
 export function detectInsertions(project:Project,radius=5.5):Insertion[] {
  const insertions:Insertion[]=[];
  for(const part of project.parts){
   if(!isInsertable(part))continue;
+  if(part.kind==='pushbutton'){
+   // No automatic mount on legacy import or reload without explicit contacts.
+   const previous=(project.insertions??[]).filter(i=>i.componentId===part.id);
+   const board=previous.length===4&&buttonPins.every(pin=>previous.some(i=>i.pinId===pin))?
+    project.parts.find(p=>p.kind==='breadboard'&&previous.every(i=>i.boardId===p.id)):undefined;
+   if(board){
+    const fit=buttonFit(part,board,buttonHoles(board),radius);
+    if(fit)insertions.push(...fit);
+   }
+   continue;
+  }
   for(const pinId of Object.keys(pins[part.kind])){
    const position=pinWorld({componentId:part.id,pinId},[part]);
    const hit=position&&nearestBreadboardHole(project,position,radius);
@@ -47,6 +83,27 @@ export function reconcileInsertions(project:Project):Project {
 export function snapPartToBreadboard(project:Project,id:string,radius=11):Project {
  const part=project.parts.find(p=>p.id===id);
  if(!part||!isInsertable(part))return reconcileInsertions(project);
+ if(part.kind==='pushbutton'){
+  if(!Number.isFinite(radius)||radius<=0)return reconcileInsertions(project);
+  const anchor=pinWorld({componentId:id,pinId:'a'},[part])!;
+  let best:{part:Part;contacts:Insertion[];distance:number}|null=null;
+  for(const board of project.parts.filter(p=>p.kind==='breadboard')){
+   const holes=buttonHoles(board);
+   for(const hole of holes){
+    const dx=hole.position.x-anchor.x,dy=hole.position.y-anchor.y;
+    const distance=Math.hypot(dx,dy);
+    if(distance>radius||distance>=(best?.distance??Infinity))continue;
+    const moved={...part,x:part.x+dx,y:part.y+dy};
+    if(Math.abs(moved.x)>100000||Math.abs(moved.y)>100000)continue;
+    const contacts=buttonFit(moved,board,holes,5.5);
+    if(contacts)best={part:moved,contacts,distance};
+   }
+  }
+  if(!best)return reconcileInsertions(project);
+  const mount=best;
+  return reconcileInsertions({...project,parts:project.parts.map(p=>p.id===id?mount.part:p),
+    insertions:[...(project.insertions??[]).filter(i=>i.componentId!==id),...mount.contacts]});
+ }
  let chosen:{at:Point;hole:BreadboardHit}|null=null;
  for(const pinId of Object.keys(pins[part.kind])){
   const at=pinWorld({componentId:part.id,pinId},[part]);

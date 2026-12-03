@@ -1877,3 +1877,26 @@ test('four-pin tactile button can be wired through secondary sockets and retains
  expect(await saved()).toEqual(before);
  await page.reload();expect(await saved()).toEqual(before);
 });
+
+test('four-pin button mounts after direct drag, disconnects on unfitting rotation and restores by undo',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');
+ const p={schemaVersion:2,name:'Button mount',parts:[
+  {id:'board',kind:'breadboard',x:480,y:470,rotation:0},
+  {id:'pb',kind:'pushbutton',x:200,y:350,rotation:0}
+ ],wires:[],code:''};
+ await page.locator('#file').setInputFiles({name:'button-mount.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(p))});
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('circuits-project')!));
+ expect((await read()).insertions).toEqual([]);
+ const start=await screenFromWorld(page,255,405),end=await screenFromWorld(page,565,555);
+ await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:12});await page.mouse.up();
+ await expect.poll(async()=>(await read()).insertions.length).toBe(4);
+ const mounted=await read();
+ expect(mounted.insertions.map((i:{holeId:string})=>i.holeId)).toEqual(['hole-d-0','hole-a-0','hole-d-6','hole-a-6']);
+ expect(mounted.wires).toEqual([]);
+ await expect(page.locator('.inspector')).toContainText('面包板接触 4/4');
+ await page.locator('.topbar [data-action="rotate"]').click();
+ expect((await read()).insertions).toEqual([]);
+ await page.locator('.topbar [data-action="undo"]').click();expect(await read()).toEqual(mounted);
+ await page.reload();expect(await read()).toEqual(mounted);
+});

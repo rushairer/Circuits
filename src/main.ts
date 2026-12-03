@@ -342,6 +342,7 @@ function unoSwitchControls():string {
 }
 function wiredMomentaryButtons():Part[] {
  const wired=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
+ for(const contact of project.insertions??[])wired.add(contact.componentId);
  return project.parts.filter(p=>p.kind==='pushbutton'&&wired.has(p.id));
 }
 function momentaryCanvasEnabled():boolean {
@@ -980,7 +981,7 @@ function side(){
  const networkValue=c?.kind==='capacitor'&&lastNetwork?.ok?
    lastNetwork.samples[rcTimeIndex]?.capacitors[c.id]:null;
  if(c)return '<h2>属性 · '+labels[c.kind]+'</h2><div class="field"><p>元件：'+labels[c.kind]+'</p>'+
-   partPropertyFields(c)+'<p id="part-coordinates">坐标 '+Math.round(c.x)+', '+Math.round(c.y)+' · 旋转 '+c.rotation+'°</p>'+(ledReading?'<p>非线性 LED：'+(ledReading.status==='overcurrent'?'过流（超出模型适用范围）':ledReading.status==='unpowered'?'未供电':ledReading.currentMilliAmps.toFixed(2)+' mA · '+ledReading.forwardVolts?.toFixed(2)+' V')+'</p>':'')+(c.kind==='led'&&unoPreview?.ok?'<p id="gpio-led-inspector">'+(gpioLed?'GPIO 负载电流：'+gpioLed.currentMilliAmps.toFixed(3)+'mA · '+(gpioLed.status==='overcurrent'?'过流':gpioLed.lit?'点亮':'熄灭'):'GPIO 负载读数尚不可用')+'</p>':'')+(meterReading?'<p>DC 电压读数：'+(meterReading.status==='measured'&&meterReading.volts!==null?meterReading.volts.toFixed(2)+' V':'—（表笔未连至已求解网络）')+'</p>':'')+(rcMeter?'<p id="rc-meter-inspector">RC 采样电压：'+(rcMeter.status==='measured'&&rcMeter.volts!==null?rcMeter.volts.toFixed(3)+' V · 理想高阻表笔':'—（'+rcMeter.reason+'）')+'</p>':'')+(rcValue?'<p>RC 当前采样：'+rcValue.voltageVolts.toFixed(3)+' V · '+rcValue.currentMilliAmps.toFixed(3)+' mA</p>':'')+(networkValue?'<p id="rc-network-inspector">多电容当前采样：'+networkValue.voltageVolts.toFixed(3)+' V · '+(networkValue.currentMilliAmps===null?'未估算':networkValue.currentMilliAmps.toFixed(3)+' mA')+'</p>':'')+(c.kind==='led'||c.kind==='resistor'?'<p>面包板接触 '+(project.insertions??[]).filter(i=>i.componentId===c.id).length+'/2：移动元件，让引脚靠近插孔即可自动吸附。</p>':'')+switchPropertyFields(c)+
+   partPropertyFields(c)+'<p id="part-coordinates">坐标 '+Math.round(c.x)+', '+Math.round(c.y)+' · 旋转 '+c.rotation+'°</p>'+(ledReading?'<p>非线性 LED：'+(ledReading.status==='overcurrent'?'过流（超出模型适用范围）':ledReading.status==='unpowered'?'未供电':ledReading.currentMilliAmps.toFixed(2)+' mA · '+ledReading.forwardVolts?.toFixed(2)+' V')+'</p>':'')+(c.kind==='led'&&unoPreview?.ok?'<p id="gpio-led-inspector">'+(gpioLed?'GPIO 负载电流：'+gpioLed.currentMilliAmps.toFixed(3)+'mA · '+(gpioLed.status==='overcurrent'?'过流':gpioLed.lit?'点亮':'熄灭'):'GPIO 负载读数尚不可用')+'</p>':'')+(meterReading?'<p>DC 电压读数：'+(meterReading.status==='measured'&&meterReading.volts!==null?meterReading.volts.toFixed(2)+' V':'—（表笔未连至已求解网络）')+'</p>':'')+(rcMeter?'<p id="rc-meter-inspector">RC 采样电压：'+(rcMeter.status==='measured'&&rcMeter.volts!==null?rcMeter.volts.toFixed(3)+' V · 理想高阻表笔':'—（'+rcMeter.reason+'）')+'</p>':'')+(rcValue?'<p>RC 当前采样：'+rcValue.voltageVolts.toFixed(3)+' V · '+rcValue.currentMilliAmps.toFixed(3)+' mA</p>':'')+(networkValue?'<p id="rc-network-inspector">多电容当前采样：'+networkValue.voltageVolts.toFixed(3)+' V · '+(networkValue.currentMilliAmps===null?'未估算':networkValue.currentMilliAmps.toFixed(3)+' mA')+'</p>':'')+(['led','resistor','pushbutton'].includes(c.kind)?'<p>面包板接触 '+(project.insertions??[]).filter(i=>i.componentId===c.id).length+'/'+(c.kind==='pushbutton'?'4：四脚必须同时靠近同一面包板的不同主插孔；不适配的方向不会产生接触。':'2：移动元件，让引脚靠近插孔即可自动吸附。')+'</p>':'')+switchPropertyFields(c)+
    (c.kind==='ammeter'?'<p id="ammeter-inspector">'+
      (simulationMode==='rc'?(rcAmp?.milliAmps!==null&&rcAmp?
        'RC 串联电流：'+rcAmp.milliAmps.toFixed(3)+' mA · '+rcAmp.reason:
@@ -1727,7 +1728,9 @@ function selectAllParts(){
 function rotateSelectedParts(){
  if(!selectedIds.size)return;
  const before=copy();
- project=reconcileInsertions(rotateComponents(project,[...selectedIds]));
+ const rotated=rotateComponents(project,[...selectedIds]);
+ const single=selectedIds.size===1?rotated.parts.find(p=>selectedIds.has(p.id)):undefined;
+ project=single?.kind==='pushbutton'?snapPartToBreadboard(rotated,single.id):reconcileInsertions(rotated);
  commit(before);
 }
 function deleteSelection(){

@@ -82,7 +82,7 @@ export function validProject(v:unknown):v is Project {
    ids.add(c.id);
  }
  if(p.insertions!==undefined){
-   if(!Array.isArray(p.insertions)||p.insertions.length>600)return false;
+   if(!Array.isArray(p.insertions)||p.insertions.length>1200)return false;
    const used=new Set<string>();
    for(const insertion of p.insertions){
      if(!insertion||typeof insertion.componentId!=='string'||typeof insertion.pinId!=='string'||
@@ -90,10 +90,16 @@ export function validProject(v:unknown):v is Project {
      const owner=p.parts.find(c=>c.id===insertion.componentId);
      const board=p.parts.find(c=>c.id===insertion.boardId);
      const key=insertion.componentId+'::'+insertion.pinId;
-     if(!owner||!['resistor','led'].includes(owner.kind)||!Object.hasOwn(pins[owner.kind],insertion.pinId)||
+     if(!owner||!['resistor','led','pushbutton'].includes(owner.kind)||!Object.hasOwn(pins[owner.kind],insertion.pinId)||
        !board||board.kind!=='breadboard'||!Object.hasOwn(pins.breadboard,insertion.holeId)||
        insertion.holeId==='plus'||insertion.holeId==='minus'||used.has(key))return false;
      used.add(key);
+   }
+   for(const owner of p.parts.filter(c=>c.kind==='pushbutton')){
+     const contacts=p.insertions.filter(i=>i.componentId===owner.id);
+     if(contacts.length&&(contacts.length!==4||
+       contacts.some(i=>i.boardId!==contacts[0].boardId||!i.holeId.startsWith('hole-'))||
+       new Set(contacts.map(i=>i.holeId)).size!==4))return false;
    }
  }
  if(p.notes!==undefined){
