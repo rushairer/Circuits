@@ -31,14 +31,14 @@ export function solveDC(resistors:Resistor[],sources:Source[],ground:string):{vo
  * branches. LED is approximated by fixed forward drop (not SPICE physics).
  * Other depicted components, including Arduino, are not simulated.
  */
-export function evaluate(project:Project):Reading {
+export function evaluate(project:Project,pressedButtons?:ReadonlySet<string>):Reading {
  const batteries=project.parts.filter(p=>p.kind==='battery'),leds=project.parts.filter(p=>p.kind==='led');
  const off=(reason:string):Reading=>({lit:false,currentMilliAmps:0,reason});
  if(!batteries.length||!leds.length)return off('需要电池、LED 和正确接线');
  if(batteries.length!==1||leds.length!==1)return off('实验性求解器仅支持一个电源与一只 LED');
- const b=batteries[0],led=leds[0],graph=buildNetlist(project);
+ const b=batteries[0],led=leds[0],graph=buildNetlist(project,pressedButtons);
  const unsupported=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
- if(project.parts.some(p=>unsupported.has(p.id)&&!['battery','resistor','led','breadboard','switch'].includes(p.kind)))
+ if(project.parts.some(p=>unsupported.has(p.id)&&!['battery','resistor','led','breadboard','switch','pushbutton'].includes(p.kind)))
    return off('电路连接了暂未提供电气模型的元件');
  if(graph.warnings.length)return off(graph.warnings[0]);
  const pin=(componentId:string,pinId:string)=>graph.netOf({componentId,pinId});

@@ -347,7 +347,7 @@ function wiredMomentaryButtons():Part[] {
 }
 function momentaryCanvasEnabled():boolean {
  return workspaceView==='circuit'&&!showProjects&&!showExamples&&!bomOpen&&!schematicOpen&&!scopeOpen&&
-  !wiring&&!notePlacement&&!spaceHeld&&Boolean(unoPreview?.ok||unoSwitchPreviewActive);
+  !wiring&&!notePlacement&&!spaceHeld&&Boolean(unoPreview?.ok||unoSwitchPreviewActive||(isRunning&&simulationMode!=='rc'));
 }
 function unoButtonControls():string {
  if(!unoPreview?.ok&&!unoSwitchPreviewActive)return '';
@@ -545,7 +545,7 @@ function canvas(){
   const bendHandles=project.wires.filter(w=>w.id===selection).map(w=>
     (w.bends??[]).map((p,i)=>'<circle class="bend-handle" data-wire="'+w.id+'" data-bend-index="'+i+'" data-selected="'+(selectedBend?.id===w.id&&selectedBend.index===i)+'" cx="'+p.x+'" cy="'+p.y+'" r="8" fill="#ffffff" stroke="#17ad61" stroke-width="3" tabindex="0" role="button" aria-label="导线折点 '+(i+1)+'：按 Delete 删除"/>').join('')
   ).join('');
-  const readings=isRunning&&simulationMode==='classic'?evaluate(project):null;
+  const readings=isRunning&&simulationMode==='classic'?evaluate(project,momentary.pressed):null;
  const insertedPins=new Set((project.insertions??[]).flatMap(x=>[x.componentId+'::'+x.pinId,x.boardId+'::'+x.holeId]));
  // Breadboards are the substrate: draw them behind inserted resistors and LEDs.
  const liveButtons=new Set(momentaryCanvasEnabled()?wiredMomentaryButtons().map(p=>p.id):[]);
@@ -990,7 +990,7 @@ function side(){
        '非线性 DC 串联电流：'+dcAmp.milliAmps.toFixed(3)+' mA'+(dcAmp.status==='overrange'?'（超过教学量程）':''):
        '尚未获得有效电流读数'):
        '请切换到非线性 DC 或 RC 暂态模式')+
-     '</p><p>本电流表通过 0.1Ω 分流电阻串入回路，正端流向负端为正电流；超过 ±200mA 会提示超量程，不模拟保险丝损坏。不可并接替代电压表。</p>':'') +(c.kind==='capacitor'?'<p>RC 暂态支持单电容解析及 2–6 只电容线性数值积分；非线性/电感未模拟。</p>':'')+(c.kind==='pushbutton'?'<p>四脚理想常开按钮：a 与 a2、b 与 b2 分别始终导通；Arduino 预览期间按住红色按钮连接两组，松开断开。旧 a/b 接线位置保持不变。普通 RC 暂态与面包板自动插入尚未支持。</p>':'')+(!['battery','resistor','led','breadboard','switch','capacitor','multimeter','ammeter','pushbutton'].includes(c.kind)?'<p>该元件仅支持可视化与接线，暂未接入电气仿真。</p>':'')+'<button data-action="rotate">旋转 90°</button><button data-action="delete">删除元件</button><button data-action="parts">返回元件库</button></div>';
+     '</p><p>本电流表通过 0.1Ω 分流电阻串入回路，正端流向负端为正电流；超过 ±200mA 会提示超量程，不模拟保险丝损坏。不可并接替代电压表。</p>':'') +(c.kind==='capacitor'?'<p>RC 暂态支持单电容解析及 2–6 只电容线性数值积分；非线性/电感未模拟。</p>':'')+(c.kind==='pushbutton'?'<p>四脚理想常开按钮：a 与 a2、b 与 b2 分别始终导通；Arduino 预览或直流仿真期间按住红色按钮连接两组，松开断开。旧 a/b 接线位置保持不变；四脚可整体吸附面包板主插孔。RC 暂态中的动态按压尚未支持。</p>':'')+(!['battery','resistor','led','breadboard','switch','capacitor','multimeter','ammeter','pushbutton'].includes(c.kind)?'<p>该元件仅支持可视化与接线，暂未接入电气仿真。</p>':'')+'<button data-action="rotate">旋转 90°</button><button data-action="delete">删除元件</button><button data-action="parts">返回元件库</button></div>';
  const componentOptions=COMPONENT_CATEGORIES.map(item=>
    '<option value="'+item.value+'" '+(componentCategory===item.value?'selected':'')+'>'+
    escape(item.label)+'</option>').join('');
@@ -1568,7 +1568,7 @@ function renderImpl(){
  schematicBendDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
  lastGpio=gpioFrame?analyzeUnoGpioPreview(project,gpioFrame,momentary.pressed):null;
- lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project):null;
+ lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project,{pressedButtons:momentary.pressed}):null;
  const numberOfCapacitors=project.parts.filter(p=>p.kind==='capacitor').length;
  lastTransient=isRunning&&simulationMode==='rc'&&numberOfCapacitors<=1?analyzeRC(project):null;
  lastNetwork=isRunning&&simulationMode==='rc'&&numberOfCapacitors>1?analyzeRCNetwork(project,{durationSeconds:rcWindowSeconds}):null;
@@ -1578,7 +1578,7 @@ function renderImpl(){
    scopeCapacitorId=lastScopeCapture.capacitorIds[0];
  }
  if(!lastScopeCapture)scopeOpen=false;
- const report=simulationMode==='classic'?evaluate(project):null;
+ const report=simulationMode==='classic'?evaluate(project,momentary.pressed):null;
  const details=lastAnalysis;
  const analysisHTML=details?'<div class="analysis-overview" role="status"><strong>实验性非线性 DC</strong><p>'+escape(details.reason)+'</p>'+
    (details.warnings.length?'<p class="analysis-warning">'+escape(details.warnings.slice(0,3).join('；'))+'</p>':'')+

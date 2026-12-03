@@ -1900,3 +1900,46 @@ test('four-pin button mounts after direct drag, disconnects on unfitting rotatio
  await page.locator('.topbar [data-action="undo"]').click();expect(await read()).toEqual(mounted);
  await page.reload();expect(await read()).toEqual(mounted);
 });
+
+test('ordinary DC physical momentary cap updates both models without modifying history or project',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');
+ const parts=[{id:'b',kind:'battery',x:100,y:200,rotation:0,value:9},{id:'pb',kind:'pushbutton',x:380,y:100,rotation:0},
+  {id:'r',kind:'resistor',x:400,y:300,rotation:0,value:330},{id:'l',kind:'led',x:650,y:300,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','b','positive','pb','a2'),wire('w2','pb','b2','r','a'),wire('w3','r','b','l','anode'),wire('w4','l','cathode','b','negative')];
+ await page.locator('#file').setInputFiles({name:'dc-momentary.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'DC momentary',parts,wires,code:''}))});
+ const saved=()=>page.evaluate(()=>localStorage.getItem('circuits-project'));
+ const before=await saved(),part=page.locator('.item[data-part="pb"]'),cap=part.locator('[data-uno-momentary="pb"]'),glow=page.locator('.item[data-part="l"] .led-glow');
+ const run=page.locator('.topbar [data-action="run"]'),mode=page.locator('.topbar [data-action="solver-mode"]');
+ const undo=page.locator('.topbar [data-action="undo"]');
+ const history=await undo.isEnabled();
+ await expect(cap).toHaveCount(0);
+ await run.click();
+ for(const nonlinear of [false,true]){
+  if(nonlinear)await mode.click();
+  const state=async(pressed:boolean)=>{
+   await expect(cap).toHaveAttribute('aria-pressed',String(pressed));
+   await expect(glow).toHaveCount(pressed?1:0);
+   if(pressed&&!nonlinear)await expect(page.locator('.bottom')).toContainText('21.21mA');
+   expect(await saved()).toBe(before);expect(await undo.isEnabled()).toBe(history);
+  };
+  await state(false);
+  const p=await cap.evaluate(el=>{
+   const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+   return {x,y,hit:document.elementFromPoint(x,y)?.closest('[data-uno-momentary]')?.getAttribute('data-uno-momentary')};
+  });
+  expect(p.hit).toBe('pb');
+  await page.mouse.move(p.x,p.y);await page.mouse.down();await state(true);
+  await page.mouse.move(10,10);await page.mouse.up();await state(false);
+  await cap.focus();await page.keyboard.down('Space');await state(true);
+  await page.keyboard.press('Escape');await state(false);await page.keyboard.up('Space');
+  await cap.dispatchEvent('pointerdown',{pointerId:77,pointerType:'touch',isPrimary:true,button:0,bubbles:true});await state(true);
+  await page.evaluate(()=>window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:77})));await state(false);
+ }
+ await mode.click(); // RC is not a dynamic contact solver.
+ await expect(mode).toContainText('RC 暂态');await expect(cap).toHaveCount(0);
+ await run.click();await expect(part).toHaveAttribute('role','button');
+ expect(await saved()).toBe(before);
+ await page.reload();expect(await saved()).toBe(before);
+});
