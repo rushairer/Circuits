@@ -224,3 +224,8 @@
 - Active fixed-branch preview may recompile on canonical switch-state edits only; preserve the cursor (also on failure), keep recovery controls after a rejected solve, and clear stale glow/readings. Switch edits remain normal saved undoable project changes, not runtime events; undo/redo, source and other electrical edits end the preview. Explain that the whole timeline is reconstructed from current switch state. Do not present this as chronological input history, momentary pushbutton simulation or arbitrary program execution.
 
 - Momentary pushbuttons are two-terminal ideal normally-open contacts. Only an explicit runtime `ReadonlySet<string>` of pressed component IDs may close them in the Netlist; never persist a pressed flag, alter project history, or infer a latched state from imported `closed`. Pass the same set through original and synthesized DC graphs, GPIO/D13 analysis, conditional preview and serial snapshots. Unspecified means released. Keep unsupported RC/transient behavior explicit; pointer/keyboard lifecycle and chronological runtime events require separate work.
+
+
+## Arduino momentary preview controls
+- Momentary buttons are runtime-only contacts. Keep one active pointer/key hold, capture on a stable root (not a child replaced by rendering), and release on pointerup/cancel/lost capture, Escape, keyup, focus loss, document hidden, preview stop, and unrelated full render.
+- A press/release never mutates Project JSON or undo history. Re-solve GPIO, external LEDs and serial input reads through the same explicit pressed-ID set at the retained preview cursor. No chronological input history, RC event switching, contact bounce or four-pin package is implied.

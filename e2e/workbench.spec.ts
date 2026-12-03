@@ -1735,3 +1735,40 @@ test('active fixed input branch switches re-solve without restarting, preserve c
   await page.locator('.topbar [data-action="code"]').click();
  }
 });
+
+test('Arduino momentary button holds and releases without mutating the saved circuit',async({page})=>{
+ await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'pb',kind:'pushbutton',x:400,y:100,rotation:0},
+  {id:'r1',kind:'resistor',x:400,y:300,rotation:0,value:330},{id:'l1',kind:'led',x:650,y:300,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','uno','a0','pb','a'),wire('w2','pb','b','uno','gnd'),wire('w3','uno','d6','r1','a'),wire('w4','r1','b','l1','anode'),wire('w5','l1','cathode','uno','gnd')];
+ const code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ await page.locator('#file').setInputFiles({name:'momentary.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Momentary',parts,wires,code}))});
+ const saved=()=>page.evaluate(()=>localStorage.getItem('circuits-project'));
+ const before=await saved();
+ await page.locator('.topbar [data-action="code"]').click();
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const control=page.locator('button[data-uno-momentary="pb"]'),glow=page.locator('[data-gpio-glow="l1"]'),cursor=page.locator('#uno-time-exact');
+ await cursor.fill('37');await cursor.press('Tab');
+ const state=async(pressed:boolean)=>{
+  await expect(control).toHaveAttribute('aria-pressed',String(pressed));
+  await expect(page.locator('[data-uno-gpio="6"]')).toHaveText(pressed?'HIGH':'LOW');
+  await expect(glow).toHaveAttribute('opacity',pressed?'0.28':'0');
+  await expect(cursor).toHaveValue('37');expect(await saved()).toBe(before);
+ };
+ await state(false);
+ await control.scrollIntoViewIfNeeded();
+ const box=(await control.boundingBox())!;
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await state(true);
+ await page.mouse.move(5,5);await page.mouse.up();await state(false);
+ await control.focus();await page.keyboard.down('Space');await state(true);
+ await page.keyboard.up('Space');await state(false);
+ await control.focus();await page.keyboard.down('Enter');await state(true);
+ await page.keyboard.press('Escape');await state(false);await page.keyboard.up('Enter');
+ await control.dispatchEvent('pointerdown',{pointerId:77,pointerType:'touch',isPrimary:true,button:0,bubbles:true});await state(true);
+ await page.evaluate(()=>window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:77})));await state(false);
+ await control.focus();await page.keyboard.down('Space');await state(true);
+ await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await state(false);await page.keyboard.up('Space');
+ await page.locator('[data-action="uno-preview-stop"]').click();
+ await expect(control).toHaveCount(0);expect(await saved()).toBe(before);
+});

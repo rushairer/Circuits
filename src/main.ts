@@ -7,6 +7,7 @@ import { createSchematicBendDrag,isSchematicBendDragTarget,syncSchematicBendHand
 import { editSchematicBend,editSchematicBendAt,schematicBendDragOrigin,parseSchematicVia,schematicApproachDragOrigin,editSchematicApproach,schematicAutomaticDragOrigin } from './core/schematic-bend-edit.js';
 import './style.css';
 import { bindCanvasPointers, type CanvasClick, type CanvasPointer } from './ui/pointer-input.js';
+import { bindUnoMomentaryButtons } from './ui/uno-momentary.js';
 import { DEFAULT_WIRE_COLOR, WIRE_COLOR_PRESETS, wireColorForDigit, wireColorOptions } from './core/wire-colors.js';
 import { insertWireWaypoint, moveWireWaypoint, removeWireWaypoint } from './core/wire-edit.js';
 import { nearestOrthogonalSegment, slideOrthogonalSegment } from './core/wire-segments.js';
@@ -321,7 +322,7 @@ function serialText(view:UnoSerialSnapshot):string {
 }
 function unoSerialMarkup():string {
  if(!unoPreview?.ok)return '';
- const reading=sampleUnoSerialWithInputs(project,unoPreview,unoPreviewTimeMs);
+ const reading=sampleUnoSerialWithInputs(project,unoPreview,unoPreviewTimeMs,momentary.pressed);
  if(!reading)return '';
  return '<section id="uno-serial-monitor" class="uno-serial-monitor" aria-label="教学串口监视器">'+
    '<div class="uno-serial-header"><strong>虚拟串口监视器 · '+reading.baudRate+' baud</strong>'+
@@ -339,11 +340,22 @@ function unoSwitchControls():string {
  return '<section id="uno-live-switches" aria-label="输入开关"><strong>输入开关</strong><small>切换后按当前接线重新计算整个固定分支，保留时间光标；开关状态保存到工程，可撤销（撤销会结束预览）。不记录历史事件。</small>'+
   switches.map(p=>'<button type="button" data-action="uno-switch-toggle" data-switch-id="'+escape(p.id)+'" aria-pressed="'+Boolean(p.closed)+'">'+escape(p.name||p.id)+' · '+(p.closed?'闭合':'断开')+'</button>').join('')+'</section>';
 }
+function wiredMomentaryButtons():Part[] {
+ const wired=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
+ return project.parts.filter(p=>p.kind==='pushbutton'&&wired.has(p.id));
+}
+function unoButtonControls():string {
+ if(!unoPreview?.ok&&!unoSwitchPreviewActive)return '';
+ const buttons=wiredMomentaryButtons();
+ if(!buttons.length)return '';
+ return '<section id="uno-momentary-buttons" aria-label="瞬时按钮"><strong>瞬时按钮</strong><small>按住导通，松开断开；支持鼠标、触摸和空格 / Enter。状态仅用于当前仿真，不保存到工程。</small>'+
+  buttons.map(p=>'<button type="button" style="touch-action:none;user-select:none" data-uno-momentary="'+escape(p.id)+'" aria-pressed="'+momentary.pressed.has(p.id)+'">'+escape(p.name||p.id)+' · '+(momentary.pressed.has(p.id)?'按下':'释放')+'</button>').join('')+'</section>';
+}
 function unoPreviewMarkup():string {
  if(!unoPreview)return '';
  if(!unoPreview.ok)return '<section id="uno-preview" class="uno-preview-panel" role="status">'+
    '<strong>此草图暂不支持预览</strong><p>'+escape(unoPreview.reason)+'</p>'+
-   '<small>不会执行任意 Arduino C++，也不会向浏览器注入代码。</small>'+unoSwitchControls()+'</section>';
+   '<small>不会执行任意 Arduino C++，也不会向浏览器注入代码。</small>'+unoSwitchControls()+unoButtonControls()+'</section>';
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return '';
  const end=unoTimelineEnd(unoPreview),d13Level=unoBoardLevel(frame.gpio,13);
@@ -356,7 +368,7 @@ function unoPreviewMarkup():string {
     const level=unoBoardLevel(frame.gpio,p.pin);
     return '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+level+'">'+UNO_BOARD_LEVEL_TEXT[level]+'</b></span>';
    }).join('')+'</div><small>全部数字 GPIO 可接线并联合求解受支持的直流负载；未配置 / INPUT 的接线引脚为理想高阻态；接线 INPUT / INPUT_PULLUP 显示端子电压的保守逻辑判定；未配置引脚不推断输入。板卡小灯：灰色未配置、蓝色 INPUT、浅绿色 INPUT_PULLUP、深色 LOW、黄色 HIGH。</small>':'')+
-   (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；切换开关自动重新求解，其他电气编辑结束预览。</small>':'')+unoSwitchControls()+
+   (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；切换开关自动重新求解，其他电气编辑结束预览。</small>':'')+unoSwitchControls()+unoButtonControls()+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
@@ -380,7 +392,7 @@ function refreshUnoPreview(){
  if(!unoPreview?.ok)return;
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return;
- lastGpio=analyzeUnoGpioPreview(project,frame);
+ lastGpio=analyzeUnoGpioPreview(project,frame,momentary.pressed);
  const label=app.querySelector<HTMLElement>('#uno-level');
  if(label){const level=unoBoardLevel(frame.gpio,13);label.textContent=UNO_BOARD_LEVEL_TEXT[level];label.dataset.level=level;}
  for(const pin of frame.gpio){
@@ -400,7 +412,7 @@ function refreshUnoPreview(){
  syncUnoBoardReadouts(frame.gpio);
  app.querySelectorAll<SVGCircleElement>('[data-uno-d13-led]').forEach(el=>
    el.setAttribute('fill',frame.high?'#ffca36':'#667f8b'));
- const serial=sampleUnoSerialWithInputs(project,unoPreview,unoPreviewTimeMs);
+ const serial=sampleUnoSerialWithInputs(project,unoPreview,unoPreviewTimeMs,momentary.pressed);
  if(serial){
    const output=app.querySelector<HTMLElement>('#uno-serial-lines');
    if(output)output.textContent=serialText(serial);
@@ -439,7 +451,7 @@ function art(c:Part){
      '<path d="M45 42a11 11 0 0 1 12-12" stroke="#fff8" fill="none" stroke-width="4"/>';
  }
  if(c.kind==='switch')return '<path d="M0 55H30M110 55H140" stroke="#a9b2bd" stroke-width="5"/><rect x="28" y="25" width="84" height="62" rx="9" fill="#485969"/><rect x="'+(c.closed?68:37)+'" y="32" width="38" height="46" rx="7" fill="#d1dbe0"/><text x="43" y="20" font-size="12" fill="#516779">'+(c.closed?'ON':'OFF')+'</text>';
- if(c.kind==='pushbutton')return '<path d="M0 65H28M82 65H110" stroke="#a7b0b9" stroke-width="5"/><rect x="23" y="26" width="65" height="65" rx="8" fill="#59646b"/><circle cx="55" cy="57" r="22" fill="#d96153"/><circle cx="55" cy="53" r="12" fill="#ea877e"/>';
+ if(c.kind==='pushbutton'){const pressed=c.id!=='sample'&&momentary.pressed.has(c.id);return '<path d="M0 65H28M82 65H110" stroke="#a7b0b9" stroke-width="5"/><rect x="23" y="26" width="65" height="65" rx="8" fill="#59646b"/><circle cx="55" cy="57" r="'+(pressed?19:22)+'" fill="'+(pressed?'#963d34':'#d96153')+'"/><circle cx="55" cy="53" r="12" fill="'+(pressed?'#be5c51':'#ea877e')+'"/>';}
  if(c.kind==='potentiometer')return '<path d="M0 90H34M86 90H120M60 75v33" stroke="#a6b4bb" stroke-width="4"/><circle cx="60" cy="54" r="42" fill="#2d8cbb"/><circle cx="60" cy="54" r="30" fill="#4dadd2"/><path d="M60 54L82 33" stroke="white" stroke-width="5"/>';
  if(c.kind==='capacitor')return '<path d="M0 79H30M64 79H95" stroke="#b2bbc1" stroke-width="5"/><rect x="29" y="23" width="37" height="75" rx="12" fill="#278ac1"/><path d="M40 31v56" stroke="#c6ebfd" stroke-width="6"/><text x="47" y="111" fill="#466775" font-size="11" text-anchor="middle">'+(c.value??100)+'µF</text>';
  if(c.kind==='buzzer')return '<path d="M0 90H29M81 90H110" stroke="#bac3ca" stroke-width="5"/><rect x="21" y="20" width="70" height="79" rx="12" fill="#323b46"/><circle cx="55" cy="56" r="31" fill="#151f29" stroke="#68717d" stroke-width="5"/><circle cx="55" cy="56" r="9" fill="#46515f"/>';
@@ -1529,7 +1541,13 @@ function activateWorkspaceView(view:WorkspaceView){
  if(view==='schematic')applySchematicPartFocus(true);
  app.querySelector<HTMLElement>('#tab-'+view)?.focus();
 }
-function render(){
+function resampleMomentaryPreview(){
+ if(!unoPreview)return;
+ const refreshed=refreshUnoSwitchPreview(project,unoPreviewTimeMs,momentary.pressed);
+ unoPreview=refreshed.preview;unoPreviewTimeMs=refreshed.timeMs;
+}
+function render(keepMomentary=false){
+ if(!keepMomentary&&momentary.clear())resampleMomentaryPreview();
  profileEditorPhase('render-total',renderImpl);
 }
 function renderImpl(){
@@ -1537,7 +1555,7 @@ function renderImpl(){
  schematicComponentDrag.cancel();
  schematicBendDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
- lastGpio=gpioFrame?analyzeUnoGpioPreview(project,gpioFrame):null;
+ lastGpio=gpioFrame?analyzeUnoGpioPreview(project,gpioFrame,momentary.pressed):null;
  lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project):null;
  const numberOfCapacitors=project.parts.filter(p=>p.kind==='capacitor').length;
  lastTransient=isRunning&&simulationMode==='rc'&&numberOfCapacitors<=1?analyzeRC(project):null;
@@ -2049,7 +2067,7 @@ function handleClick(e:CanvasClick){
    break;
  }
  case 'uno-preview-run':{
-   isRunning=false;
+   momentary.clear();isRunning=false;
    const boards=project.parts.filter(p=>p.kind==='arduino').length;
    unoPreview=boards===1?compileUnoCircuitPreview(project):
      {ok:false,reason:'当前仅支持一块 Arduino Uno 的时序预览；请先保留恰好一块板卡'};
@@ -2807,6 +2825,17 @@ function cancelCanvasGesture(){
  selectedBend=null;spaceHeld=false;clearWireDraft();connectionNotice='';
  render();
 }
+const momentary=bindUnoMomentaryButtons(app,{
+ canStart:id=>showCode&&workspaceView==='circuit'&&!bomOpen&&!schematicOpen&&!scopeOpen&&
+   !pointerInput.busy&&Boolean(unoPreview?.ok||unoSwitchPreviewActive)&&wiredMomentaryButtons().some(p=>p.id===id),
+ change:focusId=>{
+   const top=app.querySelector<HTMLElement>('.inspector')?.scrollTop??0;
+   resampleMomentaryPreview();render(true);
+   const inspector=app.querySelector<HTMLElement>('.inspector');
+   if(inspector)inspector.scrollTop=top;
+   if(focusId)app.querySelector<HTMLButtonElement>('button[data-uno-momentary="'+focusId+'"]')?.focus({preventScroll:true});
+ }
+});
 const pointerInput=bindCanvasPointers(app,{
  down:handlePointerDown,move:handlePointerMove,up:handlePointerUp,tap:handleClick,
  cancel:cancelCanvasGesture,
