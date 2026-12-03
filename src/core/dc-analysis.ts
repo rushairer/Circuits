@@ -5,7 +5,7 @@ import { resistiveBranches, AMMETER_SHUNT_OHMS, AMMETER_WARNING_MILLIAMPS } from
 /**
  * Experimental, steady-state *educational* DC analysis.
  * NOT SPICE: ideal 1-source battery; resistors; ideal open/closed switches
- * (handled by the netlist); exponential red LED approximation at 25 C.
+ * and ideal normally-open momentary buttons (handled by the netlist); exponential red LED approximation at 25 C.
  * The LED curve is calibrated to ~2.0 V at 20 mA; no self-heating,
  * parasitics, device tolerances, transient effects, or safe-power guarantee.
  */
@@ -82,7 +82,7 @@ function solveLinear(source:number[][],right:number[]):number[]|null {
   return result;
 }
 
-export function analyzeDC(project:Project,options:{allowZeroVoltageSource?:boolean}={}):DcAnalysis {
+export function analyzeDC(project:Project,options:{allowZeroVoltageSource?:boolean;pressedButtons?:ReadonlySet<string>}={}):DcAnalysis {
   const leds=blank<LedMeasurement>(),meters=blank<MeterMeasurement>();
   const ammeters=blank<{ milliAmps:number|null; status:'measured'|'unconnected'|'overrange' }>();
   const resistorsMilliAmps=blank<number>();
@@ -102,7 +102,7 @@ export function analyzeDC(project:Project,options:{allowZeroVoltageSource?:boole
   const battery=batteries[0],volts=battery.value??9;
   if(!Number.isFinite(volts)||volts<0||(volts===0&&!options.allowZeroVoltageSource)||volts>1000)
     return result(false,'电池电压无效或超出实验分析范围');
-  const graph=buildNetlist(project);
+  const graph=buildNetlist(project,options.pressedButtons);
   if(graph.warnings.length)return result(false,graph.warnings.join('；'));
   const pin=(part:Part,name:string)=>graph.netOf({componentId:part.id,pinId:name});
   const plus=pin(battery,'positive'),minus=pin(battery,'negative');
@@ -112,7 +112,7 @@ export function analyzeDC(project:Project,options:{allowZeroVoltageSource?:boole
   // A voltmeter is ideal open circuit; simply attaching it never closes a loop.
   const wired=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
   for(const insertion of project.insertions??[])wired.add(insertion.componentId);
-  const supported=new Set(['battery','resistor','led','breadboard','switch','multimeter','ammeter']);
+  const supported=new Set(['battery','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter']);
   if(project.parts.some(p=>wired.has(p.id)&&!supported.has(p.kind)))
     return result(false,'电路连接了尚未建模的元件（例如 Arduino、蜂鸣器或电容）');
 

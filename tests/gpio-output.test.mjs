@@ -343,3 +343,55 @@ test('switch preview recompiles at the retained cursor and can recover from a fe
  const recovered=refreshUnoSwitchPreview(open,failed.timeMs);
  assert.deepEqual(recovered,first);assert.equal(refreshUnoSwitchPreview(open,999999).timeMs,5000);
 });
+
+test('momentary button input uses runtime-only normally-open contacts, including branch refresh',async()=>{
+ const {buildNetlist}=await import('../.test-dist/core/netlist.js');
+ const {refreshUnoSwitchPreview,analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();p.parts.push({...part('pb','pushbutton'),closed:true});branch(p,'d6','1',330);
+ connect(p,'uno','a0','pb','a');connect(p,'pb','b','uno','gnd');
+ p.code='void setup(){pinMode(A0,INPUT_PULLUP);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==LOW){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ const before=structuredClone(p),pressed=new Set(['pb']);
+ const a={componentId:'pb',pinId:'a'},b={componentId:'pb',pinId:'b'};
+ const open=buildNetlist(p),closed=buildNetlist(p,pressed);
+ assert.notEqual(open.netOf(a),open.netOf(b));assert.equal(closed.netOf(a),closed.netOf(b));
+ for(const [state,expected] of [[undefined,false],[pressed,true],[new Set(),false]]){
+  const r=refreshUnoSwitchPreview(p,37,state);
+  assert.ok(r.preview.ok,r.preview.reason);assert.equal(r.timeMs,37);
+  assert.equal(r.preview.inputBranch.inputHigh,!expected);
+  const solved=analyzeUnoGpioPreview(p,sampleUnoPreview(r.preview,37),state);
+  assert.ok(solved.ok,solved.reason);assert.equal(solved.leds.l1.lit,expected);
+  assert.equal(solved.inputLevels[14],expected?'LOW':'HIGH');
+ }
+ assert.deepEqual(p,before);assert.deepEqual([...pressed],['pb']);
+});
+
+test('momentary button closure participates in actual GPIO short detection and releases cleanly',()=>{
+ const p=project();p.parts.push(part('pb','pushbutton'));
+ connect(p,'uno','d6','pb','a');connect(p,'pb','b','uno','gnd');
+ const before=structuredClone(p);
+ const open=analyzeGpioOutputs(p,frame([6,true]));assert.ok(open.ok,open.reason);near(open.pins[6].milliAmps,0);
+ const closed=analyzeGpioOutputs(p,frame([6,true]),new Set(['pb']));
+ assert.equal(closed.ok,false);assert.match(closed.reason,/shorted to GND/);
+ assert.deepEqual(analyzeGpioOutputs(p,frame([6,true]),new Set(['missing'])),open);
+ assert.deepEqual(p,before);
+});
+
+test('legacy D13 and battery DC use the same runtime momentary contact',async()=>{
+ const {analyzeDC}=await import('../.test-dist/core/dc-analysis.js');
+ const p=project();p.parts.push(part('pb','pushbutton'),part('r','resistor',330),part('l','led'));
+ connect(p,'uno','d13','pb','a');connect(p,'pb','b','r','a');
+ connect(p,'r','b','l','anode');connect(p,'l','cathode','uno','gnd');
+ const pressed=new Set(['pb']);
+ for(const state of [undefined,pressed,new Set()]){
+  const result=analyzeGpioD13(p,true,state);
+  assert.ok(result.ok,result.reason);assert.equal(result.leds.l.lit,state===pressed);
+ }
+ const battery={...p,parts:p.parts.map(x=>x.id==='uno'?part('uno','battery',5):x),
+  wires:p.wires.map(w=>({...w,from:w.from.componentId==='uno'?{...w.from,pinId:'positive'}:w.from,
+   to:w.to.componentId==='uno'?{...w.to,pinId:'negative'}:w.to}))};
+ for(const state of [undefined,pressed,new Set()]){
+  const result=analyzeDC(battery,{pressedButtons:state});
+  assert.ok(result.ok,result.reason);assert.equal(result.leds.l.lit,state===pressed);
+ }
+});

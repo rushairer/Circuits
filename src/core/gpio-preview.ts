@@ -12,9 +12,9 @@ export function hasUnoExternalWiring(project:Project):boolean {
 
 /** Keep legacy configured D13 behavior; use the shared DC snapshot for
  * additional sockets or an unconfigured wired D13. Both paths are read-only. */
-export function analyzeUnoGpioPreview(project:Project,frame:UnoPreviewFrame):GpioOutputAnalysis|null {
+export function analyzeUnoGpioPreview(project:Project,frame:UnoPreviewFrame,pressedButtons?:ReadonlySet<string>):GpioOutputAnalysis|null {
  if(hasUnsupportedUnoWiring(project)||(!frame.d13Configured&&hasUnoExternalWiring(project))){
-  const result=analyzeGpioOutputs(project,frame.gpio);
+  const result=analyzeGpioOutputs(project,frame.gpio,pressedButtons);
   const reasons:Record<string,string>={
    'Independent batteries are not supported':'暂不支持 Arduino GPIO 与独立电池混合供电',
    '5V is directly shorted to GND':'Arduino 5V 与 GND 直接短路，未计算负载',
@@ -29,7 +29,7 @@ export function analyzeUnoGpioPreview(project:Project,frame:UnoPreviewFrame):Gpi
    warnings:result.warnings.map(w=>w.replace(/^([DA]\d+) exceeds the \+\/-20mA educational reference; no damage model$/, '$1 电流超过 ±20mA 教学参考范围；不模拟真实 GPIO 损坏'))};
  }
  if(!frame.d13Configured)return null;
- const legacy=analyzeGpioD13(project,frame.high);
+ const legacy=analyzeGpioD13(project,frame.high,pressedButtons);
  return {ok:legacy.ok,reason:legacy.reason,leds:legacy.leds,warnings:legacy.warnings,
   pins:legacy.ok&&legacy.driverMilliAmps!==null?{13:{high:legacy.high,milliAmps:legacy.driverMilliAmps}}:{}};
 }
@@ -38,7 +38,7 @@ export function analyzeUnoGpioPreview(project:Project,frame:UnoPreviewFrame):Gpi
 // Identical logical frames share one solve within a call; never persist a
 // historical input or claim to replay past physical switch interactions.
 export const UNO_SERIAL_INPUT_SOLVE_LIMIT=16;
-export function sampleUnoSerialWithInputs(project:Project,result:UnoPreviewResult,timeMs:number){
+export function sampleUnoSerialWithInputs(project:Project,result:UnoPreviewResult,timeMs:number,pressedButtons?:ReadonlySet<string>){
  const cache=new Map<string,GpioOutputAnalysis|null>();
  return sampleUnoSerial(result,timeMs,(pin,at)=>{
   const frame=sampleUnoPreview(result,at);
@@ -46,7 +46,7 @@ export function sampleUnoSerialWithInputs(project:Project,result:UnoPreviewResul
   const key=JSON.stringify(frame.gpio);
   if(!cache.has(key)){
    if(cache.size>=UNO_SERIAL_INPUT_SOLVE_LIMIT)return '[BUDGET]';
-   cache.set(key,analyzeUnoGpioPreview(project,frame));
+   cache.set(key,analyzeUnoGpioPreview(project,frame,pressedButtons));
   }
   const analysis=cache.get(key);
   if(analysis&&!analysis.ok)return '[UNRESOLVED]';
@@ -59,9 +59,9 @@ export function sampleUnoSerialWithInputs(project:Project,result:UnoPreviewResul
 
 /** Resolve a supported input branch through actual DC snapshots before
  * constructing the fixed timeline. No user source is evaluated as JS. */
-export function compileUnoCircuitPreview(project:Project):UnoPreviewResult {
+export function compileUnoCircuitPreview(project:Project,pressedButtons?:ReadonlySet<string>):UnoPreviewResult {
  return compileUnoPreview(project.code,(frame,pin)=>{
-  const analysis=analyzeUnoGpioPreview(project,frame);
+  const analysis=analyzeUnoGpioPreview(project,frame,pressedButtons);
   const level=analysis?.ok?analysis.inputLevels?.[pin]:undefined;
   return level==='HIGH'||level==='LOW'?level:null;
  });
@@ -70,7 +70,7 @@ export function compileUnoCircuitPreview(project:Project):UnoPreviewResult {
 /** Recompile against the new switch snapshot, not the previous branch result.
  * Preserve the cursor on failure so reopening the switch can recover it.
  * This is a static reconstruction, not chronological input-event replay. */
-export function refreshUnoSwitchPreview(project:Project,timeMs:number):{preview:UnoPreviewResult;timeMs:number} {
- const preview=compileUnoCircuitPreview(project);
+export function refreshUnoSwitchPreview(project:Project,timeMs:number,pressedButtons?:ReadonlySet<string>):{preview:UnoPreviewResult;timeMs:number} {
+ const preview=compileUnoCircuitPreview(project,pressedButtons);
  return {preview,timeMs:preview.ok?clampUnoTimelineTime(preview,timeMs)??0:timeMs};
 }

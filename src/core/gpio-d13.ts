@@ -44,7 +44,7 @@ export function hasUnsupportedUnoWiring(project:Project):boolean {
  return project.wires.some(w=>[w.from,w.to].some(e=>ids.has(e.componentId)&&e.pinId!=='d13'&&e.pinId!=='gnd'));
 }
 
-export function analyzeGpioD13(project:Project,high:boolean):GpioD13Analysis {
+export function analyzeGpioD13(project:Project,high:boolean,pressedButtons?:ReadonlySet<string>):GpioD13Analysis {
   if(!validProject(project))return unsupported(high,'电路工程不符合合法模型格式');
   const unos=project.parts.filter(p=>p.kind==='arduino');
   if(unos.length!==1)return unsupported(high,'D13 外接电路分析需要且仅支持一块 Arduino Uno');
@@ -61,13 +61,13 @@ export function analyzeGpioD13(project:Project,high:boolean):GpioD13Analysis {
     return unsupported(high,'D13 和 GND 必须分别连接外部负载，不能推断未接线时的电流');
   if(project.parts.some(p=>p.kind==='battery'))
     return unsupported(high,'暂不支持 Arduino GPIO 与独立电池混合供电');
-  const netlist=buildNetlist(project);
+  const netlist=buildNetlist(project,pressedButtons);
   if(netlist.warnings.length)return unsupported(high,netlist.warnings.join('；'));
   if(netlist.netOf({componentId:uno.id,pinId:'d13'})===
      netlist.netOf({componentId:uno.id,pinId:'gnd'}))
     return unsupported(high,'Arduino D13 与 GND 被直接短接，拒绝作为正常负载分析');
   const wired=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
-  const supported=new Set(['arduino','resistor','led','breadboard','switch','multimeter','ammeter']);
+  const supported=new Set(['arduino','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter']);
   if(project.parts.some(p=>wired.has(p.id)&&!supported.has(p.kind)))
     return unsupported(high,'D13 分析不支持连接电容、蜂鸣器、电机或尚未建模的器件');
   const ids=new Set([...project.parts.map(p=>p.id),...project.wires.map(w=>w.id)]);
@@ -99,9 +99,9 @@ export function analyzeGpioD13(project:Project,high:boolean):GpioD13Analysis {
        to:{componentId:outputId,pinId:'a'},color:'#dd8844'}
     ]
   };
-  const solved=analyzeDC(source,{allowZeroVoltageSource:true});
+  const solved=analyzeDC(source,{allowZeroVoltageSource:true,pressedButtons});
   if(!solved.ok)return unsupported(high,'D13 外接电路无法求解：'+solved.reason);
-  const graph=buildNetlist(source);
+  const graph=buildNetlist(source,pressedButtons);
   const a=graph.netOf({componentId:outputId,pinId:'a'});
   const b=graph.netOf({componentId:outputId,pinId:'b'});
   const va=a?solved.netVoltages.get(a):undefined;

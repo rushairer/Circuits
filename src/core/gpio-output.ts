@@ -42,7 +42,7 @@ const unsupported=(reason:string):GpioOutputAnalysis=>({ok:false,reason,pins:{},
  * Independent external supplies remain unsupported.
  * The synthesized circuit is transient and must never enter project history.
  */
-export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[]):GpioOutputAnalysis {
+export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[],pressedButtons?:ReadonlySet<string>):GpioOutputAnalysis {
   if(!validProject(project))return unsupported('Invalid circuit project');
   const unos=project.parts.filter(p=>p.kind==='arduino');
   if(unos.length!==1)return unsupported('Exactly one Uno is required');
@@ -60,7 +60,7 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   const wiredPins=new Set(endpoints.filter(e=>e.componentId===uno.id).map(e=>e.pinId));
   const hasPower=wiredPins.has('v5');
   const wiredParts=new Set(endpoints.map(e=>e.componentId));
-  const supported=new Set(['arduino','resistor','led','breadboard','switch','multimeter','ammeter']);
+  const supported=new Set(['arduino','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter']);
   if(project.parts.some(p=>wiredParts.has(p.id)&&!supported.has(p.kind)))
     return unsupported('Connected peripheral has no supported DC model');
   const digital=UNO_DIGITAL_PINS.filter(p=>wiredPins.has(p.id));
@@ -72,7 +72,7 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
   // GPIO is present, explicitly solve open-circuit potentials if referenced.
   if(!highZ.length&&!pullUps.length&&!hasPower&&outputs.length===1&&!wiredPins.has('gnd'))return unsupported('A single output requires a wired GND return');
   if(!highZ.length&&!pullUps.length&&hasPower&&!outputs.length&&!wiredPins.has('gnd'))return unsupported('5V supply requires a wired GND or GPIO return');
-  const graph=buildNetlist(project);
+  const graph=buildNetlist(project,pressedButtons);
   if(graph.warnings.length)return unsupported(graph.warnings.join('; '));
   const ground=graph.netOf({componentId:uno.id,pinId:'gnd'});
   const powerNet=hasPower?graph.netOf({componentId:uno.id,pinId:'v5'}):null;
@@ -131,10 +131,10 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[])
     wires:[...project.wires.map(w=>({...w,from:remap(w.from),to:remap(w.to)})),...internal],
     insertions:project.insertions?.map(i=>({...i}))};
   if(!validProject(source))return unsupported('Expanded GPIO circuit exceeds model limits');
-  const solved=analyzeDC(source);
+  const solved=analyzeDC(source,{pressedButtons});
   if(!solved.ok)return unsupported('GPIO DC analysis failed: '+solved.reason);
   const pins:Partial<Record<number,GpioOutputReading>>={},warnings=[...solved.warnings];
-  const sourceGraph=buildNetlist(source);
+  const sourceGraph=buildNetlist(source,pressedButtons);
   for(const p of outputs){
     const id=driverIds.get(p.id)!;
     const a=sourceGraph.netOf({componentId:id,pinId:'a'}),b=sourceGraph.netOf({componentId:id,pinId:'b'});

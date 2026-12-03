@@ -17,8 +17,9 @@ function groupForBreadboard(pinId:string):string|null {
   if(hole)return `strip:${hole[1]<='e'?'upper':'lower'}:${hole[2]}`;
   return null;
 }
-/** Only wires and known breadboard internal contacts are electrically joined. */
-export function buildNetlist(doc:Project):Netlist {
+/** Runtime-only button closures are supplied separately from the saved project.
+ * No saved `closed` flag can latch a momentary button. */
+export function buildNetlist(doc:Project,pressedButtons?:ReadonlySet<string>):Netlist {
   const uf=new UnionFind();
   for(const c of doc.parts){
     const first=new Map<string,string>();
@@ -27,7 +28,8 @@ export function buildNetlist(doc:Project):Netlist {
       const group=c.kind==='breadboard'?groupForBreadboard(pinId):null;
       if(group){const x=first.get(group);if(x)uf.union(key,x);else first.set(group,key)}
     }
-    if(c.kind==='switch'&&c.closed&&(c.contactOhms??0)===0)uf.union(terminalKey({componentId:c.id,pinId:'a'}),terminalKey({componentId:c.id,pinId:'b'}));
+    if((c.kind==='switch'&&c.closed&&(c.contactOhms??0)===0)||
+       (c.kind==='pushbutton'&&pressedButtons?.has(c.id)))uf.union(terminalKey({componentId:c.id,pinId:'a'}),terminalKey({componentId:c.id,pinId:'b'}));
     /* pins are deliberately stable across toggles */
   }
   const warnings:string[]=[];
