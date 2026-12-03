@@ -2198,9 +2198,13 @@ app.addEventListener('input',e=>{
    const hadPreview=Boolean(unoPreview);
    project.code=t.value;
    resetUnoPreview();
+   // Rebuild only the scene: retiring a preview removes its live cap
+   // targets and GPIO glow nodes, restoring the ordinary design artwork.
+   // Keep the source textarea itself mounted (caret, focus and IME state).
    if(hadPreview)refreshScene();
    app.querySelector('#uno-preview')?.remove();
-   app.querySelectorAll<SVGCircleElement>('[data-gpio-glow]').forEach(el=>el.setAttribute('opacity','0'));
+   // Defensive cleanup if a scene could not be refreshed.
+   app.querySelectorAll<SVGCircleElement>('[data-gpio-glow]').forEach(el=>el.remove());
    const stop=app.querySelector<HTMLButtonElement>('[data-action="uno-preview-stop"]');
    if(stop)stop.disabled=true;
    syncUnoBoardReadouts([]);
