@@ -60,7 +60,7 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[],
   const wiredPins=new Set(endpoints.filter(e=>e.componentId===uno.id).map(e=>e.pinId));
   const hasPower=wiredPins.has('v5');
   const wiredParts=new Set(endpoints.map(e=>e.componentId));
-  const supported=new Set(['arduino','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter']);
+  const supported=new Set(['arduino','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter','potentiometer']);
   if(project.parts.some(p=>wiredParts.has(p.id)&&!supported.has(p.kind)))
     return unsupported('Connected peripheral has no supported DC model');
   const digital=UNO_DIGITAL_PINS.filter(p=>wiredPins.has(p.id));

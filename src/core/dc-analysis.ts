@@ -1,6 +1,6 @@
 import type { Part, Project } from '../model.js';
 import { buildNetlist } from './netlist.js';
-import { resistiveBranches, AMMETER_SHUNT_OHMS, AMMETER_WARNING_MILLIAMPS } from './resistive-branches.js';
+import { potentiometerBranches,resistiveBranches, AMMETER_SHUNT_OHMS, AMMETER_WARNING_MILLIAMPS } from './resistive-branches.js';
 
 /**
  * Experimental, steady-state *educational* DC analysis.
@@ -112,17 +112,17 @@ export function analyzeDC(project:Project,options:{allowZeroVoltageSource?:boole
   // A voltmeter is ideal open circuit; simply attaching it never closes a loop.
   const wired=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
   for(const insertion of project.insertions??[])wired.add(insertion.componentId);
-  const supported=new Set(['battery','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter']);
+  const supported=new Set(['battery','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter','potentiometer']);
   if(project.parts.some(p=>wired.has(p.id)&&!supported.has(p.kind)))
     return result(false,'电路连接了尚未建模的元件（例如 Arduino、蜂鸣器或电容）');
 
   const resistors:Resistor[]=[],diodes:Diode[]=[];
-  for(const branch of resistiveBranches(project)){
+  for(const branch of [...resistiveBranches(project),...potentiometerBranches(project)]){
     const {ohms}=branch;
     const owner=project.parts.find(p=>p.id===branch.id)!;
     const a=pin(owner,branch.fromPin),b=pin(owner,branch.toPin);
     if(!Number.isFinite(ohms)||ohms<0.1||ohms>1e9)
-      return result(false,'电阻/电流表/接触电阻需介于 0.1Ω 与 1GΩ');
+      return result(false,'电阻/电流表/接触电阻或电位器数值无效（支路范围 0.1Ω–1GΩ；电位器总阻值 1Ω–1GΩ）');
     if(!a||!b)return result(false,'被动元件端子无效');
     if(a!==b)resistors.push({id:branch.id,a,b,ohms});
   }
@@ -214,8 +214,10 @@ export function analyzeDC(project:Project,options:{allowZeroVoltageSource?:boole
     leds[d.id]={currentMilliAmps:round(milliamps,4),forwardVolts:round(forward,4),
       lit,status:over?'overcurrent':lit?'normal':'off'};
   }
+  const pots=new Set(project.parts.filter(p=>p.kind==='potentiometer').map(p=>p.id));
   for(const r of resistors){
-    if(netVoltages.has(r.a)&&netVoltages.has(r.b)){
+    // Two distinct branch currents cannot be represented by one component ID.
+    if(!pots.has(r.id)&&netVoltages.has(r.a)&&netVoltages.has(r.b)){
       resistorsMilliAmps[r.id]=round((netVoltages.get(r.a)!-netVoltages.get(r.b)!)/r.ohms*1000,4);
     }
   }

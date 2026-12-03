@@ -462,7 +462,7 @@ function art(c:Part,liveMomentary=false){
    return '<path d="M0 65H28M82 65H110M0 35H28M82 35H110" stroke="#a7b0b9" stroke-width="5"/><rect x="23" y="26" width="65" height="65" rx="8" fill="#59646b"/>'+control+
     '<circle cx="55" cy="57" r="'+(pressed?19:22)+'" fill="'+(pressed?'#963d34':'#d96153')+'"/><circle cx="55" cy="53" r="12" fill="'+(pressed?'#be5c51':'#ea877e')+'"/></g>';
  }
- if(c.kind==='potentiometer')return '<path d="M0 90H34M86 90H120M60 75v33" stroke="#a6b4bb" stroke-width="4"/><circle cx="60" cy="54" r="42" fill="#2d8cbb"/><circle cx="60" cy="54" r="30" fill="#4dadd2"/><path d="M60 54L82 33" stroke="white" stroke-width="5"/>';
+ if(c.kind==='potentiometer')return '<path d="M0 90H34M86 90H120M60 75v33" stroke="#a6b4bb" stroke-width="4"/><circle cx="60" cy="54" r="42" fill="#2d8cbb"/><circle cx="60" cy="54" r="30" fill="#4dadd2"/><path d="M60 54V24" transform="rotate('+(-135+270*(c.wiperPercent??50)/100)+' 60 54)" stroke="white" stroke-width="5"/>';
  if(c.kind==='capacitor')return '<path d="M0 79H30M64 79H95" stroke="#b2bbc1" stroke-width="5"/><rect x="29" y="23" width="37" height="75" rx="12" fill="#278ac1"/><path d="M40 31v56" stroke="#c6ebfd" stroke-width="6"/><text x="47" y="111" fill="#466775" font-size="11" text-anchor="middle">'+(c.value??100)+'µF</text>';
  if(c.kind==='buzzer')return '<path d="M0 90H29M81 90H110" stroke="#bac3ca" stroke-width="5"/><rect x="21" y="20" width="70" height="79" rx="12" fill="#323b46"/><circle cx="55" cy="56" r="31" fill="#151f29" stroke="#68717d" stroke-width="5"/><circle cx="55" cy="56" r="9" fill="#46515f"/>';
  if(c.kind==='multimeter')return '<rect x="8" y="4" width="129" height="152" rx="13" fill="#e1ac34" stroke="#be8427" stroke-width="3"/><rect x="25" y="23" width="95" height="48" rx="5" fill="#a7bfba"/><text data-meter-id="'+c.id+'" x="116" y="57" font-size="22" text-anchor="end" font-family="monospace" fill="#27493e">'+probeText+'</text><circle cx="73" cy="112" r="27" fill="#323940"/><path d="M73 112v-18" stroke="white" stroke-width="4"/>';
@@ -937,6 +937,7 @@ function partPropertyFields(c:Part):string {
      LED_COLORS.map(color=>'<option value="'+color.value+'" '+(ledAppearance(c.ledColor).value===color.value?'selected':'')+'>'+color.label+'</option>').join('')+
      '</select><small>仅改变发光与灯罩外观，当前实验求解器尚未按波长调整器件物理模型。</small>':'')+
    (c.kind==='resistor'?resistorValueFields(c):
+    c.kind==='potentiometer'?'<label for="value">总阻值（Ω）</label><input id="value" type="number" min="1" max="1000000000" step="any" value="'+(c.value??10000)+'"/><label for="pot-position">滑片位置（%）</label><input id="pot-position" type="number" min="0" max="100" step="1" value="'+(c.wiperPercent??50)+'"/><small>线性电位器：0% 靠近 a，100% 靠近 b；端点保留 0.1Ω 接触近似。支持 DC/GPIO 静态求解，尚不支持 RC 暂态。</small>':
     c.kind==='battery'||c.kind==='capacitor'?'<label>数值 ('+(c.kind==='capacitor'?'µF':'V')+')</label><input id="value" type="number" min="'+(c.kind==='capacitor'?'0.001':'1')+'" step="any" value="'+(c.value??(c.kind==='capacitor'?100:1))+'"/>':'')+(c.kind==='capacitor'?'<label>初始电压（V）</label><input id="rc-initial" type="number" min="-1000" max="1000" step="any" value="'+(c.initialVolts??0)+'"/><small>按 t=0 初始状态计算，不模拟电路的历史充电过程。</small>':'');
 }
 function switchPropertyFields(c:Part,staged=false):string {
@@ -990,7 +991,7 @@ function side(){
        '非线性 DC 串联电流：'+dcAmp.milliAmps.toFixed(3)+' mA'+(dcAmp.status==='overrange'?'（超过教学量程）':''):
        '尚未获得有效电流读数'):
        '请切换到非线性 DC 或 RC 暂态模式')+
-     '</p><p>本电流表通过 0.1Ω 分流电阻串入回路，正端流向负端为正电流；超过 ±200mA 会提示超量程，不模拟保险丝损坏。不可并接替代电压表。</p>':'') +(c.kind==='capacitor'?'<p>RC 暂态支持单电容解析及 2–6 只电容线性数值积分；非线性/电感未模拟。</p>':'')+(c.kind==='pushbutton'?'<p>四脚理想常开按钮：a 与 a2、b 与 b2 分别始终导通；Arduino 预览或直流仿真期间按住红色按钮连接两组，松开断开。旧 a/b 接线位置保持不变；四脚可整体吸附面包板主插孔。RC 暂态中的动态按压尚未支持。</p>':'')+(!['battery','resistor','led','breadboard','switch','capacitor','multimeter','ammeter','pushbutton'].includes(c.kind)?'<p>该元件仅支持可视化与接线，暂未接入电气仿真。</p>':'')+'<button data-action="rotate">旋转 90°</button><button data-action="delete">删除元件</button><button data-action="parts">返回元件库</button></div>';
+     '</p><p>本电流表通过 0.1Ω 分流电阻串入回路，正端流向负端为正电流；超过 ±200mA 会提示超量程，不模拟保险丝损坏。不可并接替代电压表。</p>':'') +(c.kind==='capacitor'?'<p>RC 暂态支持单电容解析及 2–6 只电容线性数值积分；非线性/电感未模拟。</p>':'')+(c.kind==='pushbutton'?'<p>四脚理想常开按钮：a 与 a2、b 与 b2 分别始终导通；Arduino 预览或直流仿真期间按住红色按钮连接两组，松开断开。旧 a/b 接线位置保持不变；四脚可整体吸附面包板主插孔。RC 暂态中的动态按压尚未支持。</p>':'')+(!['battery','resistor','led','breadboard','switch','capacitor','multimeter','ammeter','pushbutton','potentiometer'].includes(c.kind)?'<p>该元件仅支持可视化与接线，暂未接入电气仿真。</p>':'')+'<button data-action="rotate">旋转 90°</button><button data-action="delete">删除元件</button><button data-action="parts">返回元件库</button></div>';
  const componentOptions=COMPONENT_CATEGORIES.map(item=>
    '<option value="'+item.value+'" '+(componentCategory===item.value?'selected':'')+'>'+
    escape(item.label)+'</option>').join('');
@@ -1479,7 +1480,7 @@ function applySchematicProperties(){
    return control.value!==original;
  };
  const changes:PartPropertyChange[]=[];
- for(const field of ['part-name','led-color','rc-initial','switch-contact','switch-state'] as const){
+ for(const field of ['part-name','led-color','rc-initial','switch-contact','switch-state','pot-position'] as const){
    const raw=current(field);
    if(raw!==undefined&&changed(field))changes.push({field,raw});
  }
@@ -2282,7 +2283,7 @@ app.addEventListener('change',async e=>{
  }
  if(t.id==='wire-palette'){if(WIRE_COLOR_PRESETS.some(x=>x.value===t.value))chooseWireColor(t.value);return;}
  if(t.id==='wire-type'){if(isWireType(t.value))chooseWireType(t.value);return;}
- if(['led-color','part-name','value','value-unit','switch-contact','rc-initial'].includes(t.id)){
+ if(['led-color','part-name','value','value-unit','switch-contact','rc-initial','pot-position'].includes(t.id)){
    if(workspaceView!=='circuit')return;
    const part=project.parts.find(p=>p.id===selection);
    if(!part)return;

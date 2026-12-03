@@ -1,4 +1,5 @@
 import type { Project } from '../model.js';
+import { potentiometerBranches } from './resistive-branches.js';
 import { buildNetlist } from './netlist.js';
 export interface Reading { lit:boolean; currentMilliAmps:number; reason:string }
 interface Resistor { a:string; b:string; ohms:number }
@@ -38,7 +39,7 @@ export function evaluate(project:Project,pressedButtons?:ReadonlySet<string>):Re
  if(batteries.length!==1||leds.length!==1)return off('实验性求解器仅支持一个电源与一只 LED');
  const b=batteries[0],led=leds[0],graph=buildNetlist(project,pressedButtons);
  const unsupported=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
- if(project.parts.some(p=>unsupported.has(p.id)&&!['battery','resistor','led','breadboard','switch','pushbutton'].includes(p.kind)))
+ if(project.parts.some(p=>unsupported.has(p.id)&&!['battery','resistor','led','breadboard','switch','pushbutton','potentiometer'].includes(p.kind)))
    return off('电路连接了暂未提供电气模型的元件');
  if(graph.warnings.length)return off(graph.warnings[0]);
  const pin=(componentId:string,pinId:string)=>graph.netOf({componentId,pinId});
@@ -50,6 +51,11 @@ export function evaluate(project:Project,pressedButtons?:ReadonlySet<string>):Re
  for(const part of project.parts.filter(p=>p.kind==='resistor')){
   const ohms=part.value??220;if(!(ohms>0&&Number.isFinite(ohms)))return off('电阻值无效');
   const a=pin(part.id,'a'),b=pin(part.id,'b');if(a&&b&&a!==b)resistors.push({a,b,ohms});
+ }
+ for(const branch of potentiometerBranches(project)){
+  if(!Number.isFinite(branch.ohms)||branch.ohms<0.1)return off('电位器总阻值或滑片位置无效');
+  const a=pin(branch.id,branch.fromPin),b=pin(branch.id,branch.toPin);
+  if(a&&b&&a!==b)resistors.push({a,b,ohms:branch.ohms});
  }
  const reachable=new Set([plus,minus]);let previous=-1;
  while(previous!==reachable.size){previous=reachable.size;for(const r of resistors){if(reachable.has(r.a)||reachable.has(r.b)){reachable.add(r.a);reachable.add(r.b)}}}

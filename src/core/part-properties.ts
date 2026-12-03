@@ -1,9 +1,9 @@
-import type { Part, Project } from '../model.js';
+import { POT_DEFAULT_OHMS,POT_DEFAULT_POSITION,type Part,type Project } from '../model.js';
 import { renamePart } from './part-name.js';
 import { changeResistorValue, isResistanceUnit } from './resistance-units.js';
 import { changeLedColor, isLedColor } from './led-colors.js';
 
-export type PartPropertyField='part-name'|'led-color'|'value'|'rc-initial'|'switch-contact'|'switch-state';
+export type PartPropertyField='part-name'|'led-color'|'value'|'rc-initial'|'switch-contact'|'switch-state'|'pot-position';
 export interface PartPropertyChange {field:PartPropertyField;raw:string;unit?:string}
 
 /** Both editor views use these validators. Apply a batch atomically: an invalid
@@ -30,7 +30,15 @@ export function changePartProperties(project:Project,id:string,changes:readonly 
    if(!raw.trim())return null;
    const value=Number(raw);
    if(!Number.isFinite(value))return null;
-   if(field==='value'){
+   if(field==='pot-position'){
+    if(part.kind!=='potentiometer'||!Number.isInteger(value)||value<0||value>100)return null;
+    if((part.wiperPercent??POT_DEFAULT_POSITION)===value)continue;
+    patch={wiperPercent:value};
+   }else if(field==='value'&&part.kind==='potentiometer'){
+    if(value<1||value>1e9)return null;
+    if((part.value??POT_DEFAULT_OHMS)===value)continue;
+    patch={value};
+   }else if(field==='value'){
     if((part.kind!=='battery'&&part.kind!=='capacitor')||value<=0||value>(part.kind==='capacitor'?1e6:1e12)||(part.kind==='capacitor'&&value<0.001))return null;
     if((part.value??(part.kind==='capacitor'?100:1))===value)continue;
     patch={value};

@@ -67,7 +67,7 @@ export function analyzeGpioD13(project:Project,high:boolean,pressedButtons?:Read
      netlist.netOf({componentId:uno.id,pinId:'gnd'}))
     return unsupported(high,'Arduino D13 与 GND 被直接短接，拒绝作为正常负载分析');
   const wired=new Set(project.wires.flatMap(w=>[w.from.componentId,w.to.componentId]));
-  const supported=new Set(['arduino','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter']);
+  const supported=new Set(['arduino','resistor','led','breadboard','switch','pushbutton','multimeter','ammeter','potentiometer']);
   if(project.parts.some(p=>wired.has(p.id)&&!supported.has(p.kind)))
     return unsupported(high,'D13 分析不支持连接电容、蜂鸣器、电机或尚未建模的器件');
   const ids=new Set([...project.parts.map(p=>p.id),...project.wires.map(w=>w.id)]);
