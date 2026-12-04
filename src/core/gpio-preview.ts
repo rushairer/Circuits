@@ -40,20 +40,31 @@ export function analyzeUnoGpioPreview(project:Project,frame:UnoPreviewFrame,pres
 export const UNO_SERIAL_INPUT_SOLVE_LIMIT=16;
 export function sampleUnoSerialWithInputs(project:Project,result:UnoPreviewResult,timeMs:number,pressedButtons?:ReadonlySet<string>){
  const cache=new Map<string,GpioOutputAnalysis|null>();
- return sampleUnoSerial(result,timeMs,(pin,at)=>{
+ const resolve=(at:number):GpioOutputAnalysis|null|'BUDGET'=>{
   const frame=sampleUnoPreview(result,at);
-  if(!frame)return '[UNRESOLVED]';
+  if(!frame)return null;
   const key=JSON.stringify(frame.gpio);
   if(!cache.has(key)){
-   if(cache.size>=UNO_SERIAL_INPUT_SOLVE_LIMIT)return '[BUDGET]';
+   if(cache.size>=UNO_SERIAL_INPUT_SOLVE_LIMIT)return 'BUDGET';
    cache.set(key,analyzeUnoGpioPreview(project,frame,pressedButtons));
   }
-  const analysis=cache.get(key);
+  return cache.get(key)??null;
+ };
+ return sampleUnoSerial(result,timeMs,(pin,at)=>{
+  const analysis=resolve(at);
+  if(analysis==='BUDGET')return '[BUDGET]';
   if(analysis&&!analysis.ok)return '[UNRESOLVED]';
   const level=analysis?.inputLevels?.[pin];
   if(level==='HIGH')return '1';
   if(level==='LOW')return '0';
   return level?'['+level+']':'[UNWIRED]';
+ },(pin,at)=>{
+  const analysis=resolve(at);
+  if(analysis==='BUDGET')return '[BUDGET]';
+  // A missing analysis with no external wiring is an unwired channel.
+  if(analysis&&!analysis.ok)return '[UNRESOLVED]';
+  const adc=analysis?.adc?.[pin];
+  return typeof adc==='number'?String(adc):adc?'['+adc+']':'[UNWIRED]';
  });
 }
 

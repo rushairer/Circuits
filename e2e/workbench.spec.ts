@@ -2006,3 +2006,23 @@ test('Arduino runtime rotary potentiometer updates digital input at retained tim
  await page.locator('[data-action="uno-preview-stop"]').click();await expect(knob).toHaveCount(0);
  expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
 });
+
+test('Uno ADC serial and inspector follow runtime potentiometer at retained cursor',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'pot',kind:'potentiometer',x:400,y:180,rotation:0,value:10000,wiperPercent:50}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','uno','v5','pot','a'),wire('w2','pot','b','uno','gnd'),wire('w3','pot','wiper','uno','a0')];
+ const code='void setup(){Serial.begin(9600);}void loop(){Serial.println(analogRead(A0));delay(10);}';
+ await page.locator('#file').setInputFiles({name:'uno-adc.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Uno ADC',parts,wires,code}))});
+ const saved=()=>page.evaluate(()=>localStorage.getItem('circuits-project')),before=await saved();
+ await page.locator('.topbar [data-action="code"]').click();await page.locator('[data-action="uno-preview-run"]').click();
+ const knob=page.locator('[data-pot-knob="pot"]'),time=page.locator('#uno-time-exact'),adc=page.locator('[data-gpio-adc="14"]'),serial=page.locator('#uno-serial-lines');
+ await time.fill('37');await time.press('Tab');
+ await expect(adc).toHaveText('511');await expect(serial).toContainText('[30 ms] 511');
+ await knob.focus();await page.keyboard.press('Home');await expect(adc).toHaveText('1023');await expect(serial).toContainText('[30 ms] 1023');
+ await page.keyboard.press('End');await expect(adc).toHaveText('0');await expect(serial).toContainText('[30 ms] 0');await expect(time).toHaveValue('37');
+ expect(await saved()).toBe(before);
+ await page.locator('[data-action="uno-preview-stop"]').click();await expect(knob).toHaveCount(0);
+ await page.locator('[data-action="uno-preview-run"]').click();await expect(adc).toHaveText('511');
+ expect(await saved()).toBe(before);
+});

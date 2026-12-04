@@ -428,3 +428,26 @@ test('four-pin permanent pairs can bypass a button or short a GPIO even when rel
  const open=analyzeGpioOutputs(p,frame([6,true]));
  assert.equal(open.ok,false);assert.match(open.reason,/shorted to GND/);
 });
+
+test('ideal Uno ADC quantizes raw voltage, with explicit floating and invalid values',async()=>{
+ const {sampleUnoAdc}=await import('../.test-dist/core/uno-adc.js');
+ for(const [v,n] of [[0,0],[5/1024,1],[2.5,512],[5-1e-8,1023],[5,1023],[null,'FLOATING'],[NaN,'INVALID'],[Infinity,'INVALID'],[-0.1,'INVALID'],[5.1,'INVALID']])assert.equal(sampleUnoAdc(v),n);
+});
+test('potentiometer ADC and serial use actual DC divider, default high-Z, and event-time output state',async()=>{
+ const {compileUnoCircuitPreview,sampleUnoSerialWithInputs,analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();p.parts.push({...part('pot','potentiometer',10000),wiperPercent:50});
+ connect(p,'uno','v5','pot','a');connect(p,'pot','b','uno','gnd');connect(p,'pot','wiper','uno','a0');
+ connect(p,'uno','d6','uno','a1');connect(p,'uno','a3','uno','gnd');
+ p.code='void setup(){Serial.begin(9600);pinMode(6,OUTPUT);}void loop(){digitalWrite(6,HIGH);Serial.println(analogRead(A0));Serial.println(analogRead(A1));Serial.println(analogRead(A2));Serial.println(analogRead(A3));delay(10);digitalWrite(6,LOW);Serial.println(analogRead(A1));delay(10);}';
+ const before=structuredClone(p),r=compileUnoCircuitPreview(p);
+ assert.ok(r.ok,r.reason);
+ const a=analyzeUnoGpioPreview(p,sampleUnoPreview(r,0));
+ assert.ok(a.ok,a.reason);assert.equal(a.adc[14],511);assert.equal(a.adc[15],1023);assert.equal(a.adc[17],0);assert.equal(a.adc[16],undefined);
+ assert.deepEqual(sampleUnoSerialWithInputs(p,r,10).lines.map(l=>l.text),['511','1023','[UNWIRED]','0','0']);
+ for(const [position,expected] of [[0,1023],[100,0]]){
+  const snapshot={...p,parts:p.parts.map(x=>x.id==='pot'?{...x,wiperPercent:position}:x)};
+  assert.equal(sampleUnoSerialWithInputs(snapshot,r,0).lines[0].text,String(expected));
+ }
+ assert.deepEqual(p,before);
+});

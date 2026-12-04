@@ -4,6 +4,7 @@ import { buildNetlist } from './netlist.js';
 import { UNO_DIGITAL_PINS } from './uno-pin-layout.js';
 import type { UnoPinFrame } from './uno-preview.js';
 import { classifyUnoInput, type UnoInputLevel } from './gpio-input.js';
+import { sampleUnoAdc, type UnoAdcReading } from './uno-adc.js';
 import { UNO_HIGH_VOLTS, UNO_DRIVER_OHMS, UNO_RECOMMENDED_MILLIAMPS } from './gpio-d13.js';
 
 export interface GpioOutputReading {
@@ -28,6 +29,8 @@ export interface GpioOutputAnalysis {
   pullUps?:Partial<Record<number,{volts:number;milliAmps:number}>>;
   /** Only wired, explicitly configured inputs. Classification uses raw solved volts. */
   inputLevels?:Partial<Record<number,UnoInputLevel>>;
+  /** Ideal fixed-reference ADC only for wired analog inputs (including default high-Z). */
+  adc?:Partial<Record<number,UnoAdcReading>>;
   leds:Record<string,LedMeasurement>;
   warnings:string[];
 }
@@ -157,11 +160,13 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[],
   }
   const inputLevels:NonNullable<GpioOutputAnalysis['inputLevels']>={};
   const highImpedance:NonNullable<GpioOutputAnalysis['highImpedance']>={};
+  const adc:NonNullable<GpioOutputAnalysis['adc']>={};
   for(const p of highZ){
     const node=sourceGraph.netOf({componentId:openId!,pinId:openPins.get(p.id)!});
     const volts=node===null?undefined:solved.netVoltages.get(node);
     highImpedance[p.pin]={volts:volts!==undefined&&Number.isFinite(volts)?Number(volts.toFixed(5)):null};
     if(levels.get(p.pin)?.mode==='INPUT')inputLevels[p.pin]=classifyUnoInput(volts??null);
+    if(p.pin>=14)adc[p.pin]=sampleUnoAdc(volts??null);
   }
   const pullUpReadings:NonNullable<GpioOutputAnalysis['pullUps']>={};
   for(const p of pullUps){
@@ -171,8 +176,9 @@ export function analyzeGpioOutputs(project:Project,frame:readonly UnoPinFrame[],
     const milliAmps=(UNO_HIGH_VOLTS-volts)/UNO_PULLUP_OHMS*1000;
     pullUpReadings[p.pin]={volts:Number(volts.toFixed(5)),milliAmps:Number(milliAmps.toFixed(4))};
     inputLevels[p.pin]=classifyUnoInput(volts);
+    if(p.pin>=14)adc[p.pin]=sampleUnoAdc(volts);
   }
   return {ok:true,reason:'Joint GPIO DC snapshot (5V / 25 ohms per output)',pins,leds:solved.leds,warnings,
     ...(power5V?{power5V}:{}),...(highZ.length?{highImpedance}:{}),...(pullUps.length?{pullUps:pullUpReadings}:{}),
-    ...(Object.keys(inputLevels).length?{inputLevels}:{})};
+    ...(Object.keys(inputLevels).length?{inputLevels}:{}),...(Object.keys(adc).length?{adc}:{})};
 }

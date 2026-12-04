@@ -140,7 +140,7 @@ test('serial: invalid baud, uninitialized serial, unsupported C++, and unsafe ex
  const bad=[
   'void setup(){Serial.println("no begin");}void loop(){delay(100);}',
   'void setup(){Serial.begin(0);}void loop(){Serial.println("bad");delay(100);}',
-  'void setup(){Serial.begin(9600);}void loop(){Serial.println(analogRead(A0));delay(100);}',
+  'void setup(){Serial.begin(9600);}void loop(){Serial.println(analogRead(6));delay(100);}',
   'void setup(){Serial.begin(9600);}void loop(){Serial.println(document.cookie);delay(100);}',
   'void setup(){Serial.begin(9600);}void loop(){if(true){Serial.println("unsafe");}delay(100);}',
   'void setup(){Serial.begin(9600);}void loop(){Serial.println("x");}',
@@ -355,4 +355,16 @@ test('bounded branch rejects different target pins, non-inputs, equal branches a
  const branch='if(digitalRead(A0)==HIGH){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);';
  for(const body of [branch.replace('digitalWrite(6,LOW)','digitalWrite(7,LOW)'),branch.replace('digitalRead(A0)','digitalRead(6)'),branch.replace('digitalWrite(6,LOW)','digitalWrite(6,HIGH)'),branch+'delay(1);',branch.replace('delay(10)','delay(0)'),branch.replace('==HIGH','!=HIGH')])
   assert.equal(compileUnoPreview(prefix+body+'}',()=> 'HIGH').ok,false,body);
+});
+
+test('serial analogRead accepts fixed Uno channels and aliases without pinMode, rejects unsupported grammar',()=>{
+ const r=compileUnoPreview('#define SENSOR 15\nvoid setup(){Serial.begin(9600);}void loop(){Serial.print(analogRead(0));Serial.println(analogRead(SENSOR));delay(10);Serial.println(analogRead(19));delay(10);}');
+ assert.ok(r.ok,r.reason);
+ assert.deepEqual(r.loopSerial.map(e=>e.analogPin),[14,15,19]);
+ assert.deepEqual(sampleUnoSerial(r,10,undefined,(pin,at)=>String(pin*10+at)).lines,[{timeMs:0,text:'140150'},{timeMs:10,text:'200'}]);
+ assert.equal(sampleUnoSerial(r,0).lines[0].text,'[UNRESOLVED][UNRESOLVED]');
+ for(const body of ['Serial.println(analogRead(6));delay(1);','Serial.println(analogRead(A6));delay(1);','Serial.println(analogRead(A0)+1);delay(1);','Serial.println(analogRead(A0));digitalWrite(6,HIGH);delay(1);','Serial.println(analogRead(A1));delay(1);','delay(1);Serial.println(analogRead(A0));']){
+  assert.equal(compileUnoPreview('void setup(){pinMode(6,OUTPUT);pinMode(A1,OUTPUT);Serial.begin(9600);}void loop(){'+body+'}').ok,false,body);
+ }
+ assert.equal(compileUnoPreview('void setup(){Serial.begin(9600);Serial.println(analogRead(A0));}void loop(){delay(1);}').ok,false);
 });
