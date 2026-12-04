@@ -1964,10 +1964,17 @@ test('runtime rotary potentiometer changes LED current in both DC models without
   const q=point.matrixTransform(s);return {x:q.x,y:q.y};
  },{x,y});
  const top=await point(60,30),right=await point(84,54);
+ const initialReading=await page.locator('.bottom').innerText();
  await page.mouse.move(top.x,top.y);await page.mouse.down();
  await page.mouse.move(right.x,right.y,{steps:5});await page.mouse.up();
- await expect(knob).toHaveAttribute('aria-valuenow','83');
+ // The mathematical target is 83%; native pointer coordinates can be
+ // quantized to screen pixels (Firefox and WebKit reported 84% in CI).
+ // Keep the tolerance local to this real pointer gesture, not the exact
+ // affine unit tests, keyboard steps or endpoint assertions below.
+ await expect(knob).toHaveAttribute('aria-valuenow',/^(82|83|84)$/);
+ await expect(page.locator('.bottom')).not.toHaveText(initialReading);
  await expect(part).not.toHaveClass(/selected/);
+ expect(await saved()).toBe(before);expect(await undo.isEnabled()).toBe(history);
  await knob.focus();await page.keyboard.press('Home');await expect(knob).toHaveAttribute('aria-valuenow','0');
  const low=await page.locator('.bottom').innerText();
  await page.keyboard.press('End');await expect(knob).toHaveAttribute('aria-valuenow','100');
