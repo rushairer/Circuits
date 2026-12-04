@@ -1944,7 +1944,7 @@ test('ordinary DC physical momentary cap updates both models without modifying h
  await page.reload();expect(await saved()).toBe(before);
 });
 
-test('runtime rotary potentiometer changes nonlinear voltage and classic current without persisting',async({page})=>{
+test('runtime rotary potentiometer changes LED current in both DC models without persisting',async({page})=>{
  await page.setViewportSize({width:1440,height:1000});
  await page.goto('/');
  const parts=[{id:'b',kind:'battery',x:100,y:200,rotation:0,value:9},{id:'pot',kind:'potentiometer',x:380,y:180,rotation:90,value:1000,wiperPercent:50},
@@ -1959,7 +1959,9 @@ test('runtime rotary potentiometer changes nonlinear voltage and classic current
  await expect(knob).toHaveCount(0);await run.click();
  await expect(knob).toHaveAttribute('aria-valuenow','50');
  const point=(x:number,y:number)=>knob.evaluate((el,p)=>{
-  const s=(el as SVGGraphicsElement).getScreenCTM()!;const q=s.transformPoint(p);return {x:q.x,y:q.y};
+  const g=el as SVGGraphicsElement,s=g.getScreenCTM()!,point=g.ownerSVGElement!.createSVGPoint();
+  point.x=p.x;point.y=p.y;
+  const q=point.matrixTransform(s);return {x:q.x,y:q.y};
  },{x,y});
  const top=await point(60,30),right=await point(84,54);
  await page.mouse.move(top.x,top.y);await page.mouse.down();

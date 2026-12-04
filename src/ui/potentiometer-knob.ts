@@ -6,15 +6,25 @@ export function knobPosition(x:number,y:number):number|null {
  if(!Number.isFinite(dx)||!Number.isFinite(dy)||Math.hypot(dx,dy)<8)return null;
  const degrees=Math.atan2(dx,-dy)*180/Math.PI;
  // The bottom 90-degree mechanical gap is intentionally inactive.
- if(Math.abs(degrees)>135)return null;
- return Math.round((degrees+135)*100/270);
+ if(Math.abs(degrees)>135+1e-9)return null;
+ return Math.max(0,Math.min(100,Math.round((degrees+135)*100/270)));
+}
+type AffineScreenMatrix=Pick<DOMMatrixReadOnly,'a'|'b'|'c'|'d'|'e'|'f'>;
+/** SVG getScreenCTM can return a legacy SVGMatrix without transformPoint.
+ * Use only its interoperable affine coefficients, including on WebKit. */
+export function knobPositionFromScreen(matrix:AffineScreenMatrix,x:number,y:number):number|null {
+ const {a,b,c,d,e,f}=matrix;
+ const determinant=a*d-b*c;
+ if(!Number.isFinite(determinant)||determinant===0)return null;
+ const dx=x-e,dy=y-f;
+ return knobPosition((d*dx-c*dy)/determinant,(-b*dx+a*dy)/determinant);
 }
 export function bindPotentiometerKnob(root:HTMLElement,hooks:{
  canStart(id:string):boolean;
  position(id:string):number;
  change(id:string,position:number):void;
 }){
- let hold:{id:string;pointerId:number;inverse:DOMMatrix}|null=null;
+ let hold:{id:string;pointerId:number;matrix:AffineScreenMatrix}|null=null;
  let suppressed:{x:number;y:number;until:number}|null=null;
  const control=(target:EventTarget|null)=>{
   const node=target instanceof Element?target.closest('[data-pot-knob]'):null;
@@ -29,8 +39,7 @@ export function bindPotentiometerKnob(root:HTMLElement,hooks:{
  };
  const update=(e:PointerEvent)=>{
   if(!hold)return;
-  const p=hold.inverse.transformPoint({x:e.clientX,y:e.clientY});
-  const value=knobPosition(p.x,p.y);
+  const value=knobPositionFromScreen(hold.matrix,e.clientX,e.clientY);
   if(value!==null&&value!==hooks.position(hold.id))hooks.change(hold.id,value);
  };
  window.addEventListener('pointerdown',e=>{
@@ -39,7 +48,9 @@ export function bindPotentiometerKnob(root:HTMLElement,hooks:{
   const node=control(e.target),id=node?.getAttribute('data-pot-knob');
   if(!node||!id||e.button!==0||!e.isPrimary||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||!hooks.canStart(id))return;
   const ctm=node.getScreenCTM();if(!ctm)return;
-  consume(e);hold={id,pointerId:e.pointerId,inverse:ctm.inverse()};
+  const {a,b,c,d,e:tx,f:ty}=ctm;
+  if(![a,b,c,d,tx,ty].every(Number.isFinite)||!Number.isFinite(a*d-b*c)||a*d-b*c===0)return;
+  consume(e);hold={id,pointerId:e.pointerId,matrix:{a,b,c,d,e:tx,f:ty}};
   try{root.setPointerCapture(e.pointerId)}catch{/* Synthetic events. */}
   update(e);
  },true);
