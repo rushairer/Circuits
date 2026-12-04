@@ -1985,7 +1985,7 @@ test('Arduino runtime rotary potentiometer updates digital input at retained tim
  const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'pot',kind:'potentiometer',x:400,y:180,rotation:0,value:10000,wiperPercent:0},
   {id:'r',kind:'resistor',x:400,y:370,rotation:0,value:330},{id:'l',kind:'led',x:650,y:370,rotation:0}];
  const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
- const wires=[wire('w1','uno','5v','pot','a'),wire('w2','pot','b','uno','gnd'),wire('w3','pot','wiper','uno','a0'),wire('w4','uno','d6','r','a'),wire('w5','r','b','l','anode'),wire('w6','l','cathode','uno','gnd')];
+ const wires=[wire('w1','uno','v5','pot','a'),wire('w2','pot','b','uno','gnd'),wire('w3','pot','wiper','uno','a0'),wire('w4','uno','d6','r','a'),wire('w5','r','b','l','anode'),wire('w6','l','cathode','uno','gnd')];
  const code='void setup(){pinMode(A0,INPUT);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==HIGH){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
  await page.locator('#file').setInputFiles({name:'uno-runtime-pot.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Uno pot',parts,wires,code}))});
  const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
