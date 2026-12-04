@@ -8,6 +8,7 @@ import { editSchematicBend,editSchematicBendAt,schematicBendDragOrigin,parseSche
 import './style.css';
 import { bindCanvasPointers, type CanvasClick, type CanvasPointer } from './ui/pointer-input.js';
 import { bindUnoMomentaryButtons } from './ui/uno-momentary.js';
+import { bindPotentiometerKnob } from './ui/potentiometer-knob.js';
 import { DEFAULT_WIRE_COLOR, WIRE_COLOR_PRESETS, wireColorForDigit, wireColorOptions } from './core/wire-colors.js';
 import { insertWireWaypoint, moveWireWaypoint, removeWireWaypoint } from './core/wire-edit.js';
 import { nearestOrthogonalSegment, slideOrthogonalSegment } from './core/wire-segments.js';
@@ -170,7 +171,12 @@ const save=()=>profileEditorPhase('persistence',()=>{
    persistOK=true;
  }catch(error){persistOK=false;console.warn('Circuit project could not be persisted',error)}
 });
-function resetUnoPreview(){momentary.clear();unoPreview=null;unoPreviewTimeMs=0;lastGpio=null;unoSwitchPreviewActive=false;}
+const runtimePotPositions=new Map<string,number>();
+function electricalProject():Project {
+ if(!runtimePotPositions.size)return project;
+ return {...project,parts:project.parts.map(p=>p.kind==='potentiometer'&&runtimePotPositions.has(p.id)?{...p,wiperPercent:runtimePotPositions.get(p.id)!}:p)};
+}
+function resetUnoPreview(){knob.clear();runtimePotPositions.clear();momentary.clear();unoPreview=null;unoPreviewTimeMs=0;lastGpio=null;unoSwitchPreviewActive=false;}
 /** In-progress wires are UI-only; project JSON receives only completed connections. */
 function clearWireDraft(){
  wiring=null;wiringBends=[];wiringCursor=null;wiringHover=null;wireDrag=null;
@@ -322,7 +328,7 @@ function serialText(view:UnoSerialSnapshot):string {
 }
 function unoSerialMarkup():string {
  if(!unoPreview?.ok)return '';
- const reading=sampleUnoSerialWithInputs(project,unoPreview,unoPreviewTimeMs,momentary.pressed);
+ const reading=sampleUnoSerialWithInputs(electricalProject(),unoPreview,unoPreviewTimeMs,momentary.pressed);
  if(!reading)return '';
  return '<section id="uno-serial-monitor" class="uno-serial-monitor" aria-label="教学串口监视器">'+
    '<div class="uno-serial-header"><strong>虚拟串口监视器 · '+reading.baudRate+' baud</strong>'+
@@ -397,7 +403,7 @@ function refreshUnoPreview(){
  if(!unoPreview?.ok)return;
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return;
- lastGpio=analyzeUnoGpioPreview(project,frame,momentary.pressed);
+ lastGpio=analyzeUnoGpioPreview(electricalProject(),frame,momentary.pressed);
  const label=app.querySelector<HTMLElement>('#uno-level');
  if(label){const level=unoBoardLevel(frame.gpio,13);label.textContent=UNO_BOARD_LEVEL_TEXT[level];label.dataset.level=level;}
  for(const pin of frame.gpio){
@@ -417,7 +423,7 @@ function refreshUnoPreview(){
  syncUnoBoardReadouts(frame.gpio);
  app.querySelectorAll<SVGCircleElement>('[data-uno-d13-led]').forEach(el=>
    el.setAttribute('fill',frame.high?'#ffca36':'#667f8b'));
- const serial=sampleUnoSerialWithInputs(project,unoPreview,unoPreviewTimeMs,momentary.pressed);
+ const serial=sampleUnoSerialWithInputs(electricalProject(),unoPreview,unoPreviewTimeMs,momentary.pressed);
  if(serial){
    const output=app.querySelector<HTMLElement>('#uno-serial-lines');
    if(output)output.textContent=serialText(serial);
@@ -437,7 +443,7 @@ function refreshUnoPreview(){
    'GPIO 负载电流：'+selected.currentMilliAmps.toFixed(3)+'mA · '+
    (selected.status==='overcurrent'?'过流':selected.lit?'点亮':'熄灭'):'GPIO 负载读数尚不可用';
 }
-function art(c:Part,liveMomentary=false){
+function art(c:Part,liveMomentary=false,livePot=false){
  const [w,h]=size[c.kind];
  const probe=lastAnalysis?.meters[c.id];
  const rcProbe=c.kind==='multimeter'?rcMeterReading(c.id):null;
@@ -462,7 +468,13 @@ function art(c:Part,liveMomentary=false){
    return '<path d="M0 65H28M82 65H110M0 35H28M82 35H110" stroke="#a7b0b9" stroke-width="5"/><rect x="23" y="26" width="65" height="65" rx="8" fill="#59646b"/>'+control+
     '<circle cx="55" cy="57" r="'+(pressed?19:22)+'" fill="'+(pressed?'#963d34':'#d96153')+'"/><circle cx="55" cy="53" r="12" fill="'+(pressed?'#be5c51':'#ea877e')+'"/></g>';
  }
- if(c.kind==='potentiometer')return '<path d="M0 90H34M86 90H120M60 75v33" stroke="#a6b4bb" stroke-width="4"/><circle cx="60" cy="54" r="42" fill="#2d8cbb"/><circle cx="60" cy="54" r="30" fill="#4dadd2"/><path d="M60 54V24" transform="rotate('+(-135+270*(c.wiperPercent??50)/100)+' 60 54)" stroke="white" stroke-width="5"/>';
+ if(c.kind==='potentiometer'){
+   const position=livePot?(runtimePotPositions.get(c.id)??c.wiperPercent??50):(c.wiperPercent??50);
+   const control=livePot?'<g data-pot-knob="'+escape(c.id)+'" role="slider" tabindex="0" aria-label="'+escape((c.name||c.id)+' · 电位器滑片位置')+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+position+'" aria-valuetext="'+position+'%" style="touch-action:none;cursor:grab;user-select:none"><title>仿真期间转动旋钮，方向键微调；停止后恢复设计值</title>':'<g>';
+   return '<path d="M0 90H34M86 90H120M60 75v33" stroke="#a6b4bb" stroke-width="4"/>'+control+
+    '<circle cx="60" cy="54" r="42" fill="#2d8cbb"/><circle cx="60" cy="54" r="30" fill="#4dadd2"/><path d="M60 54V24" transform="rotate('+(-135+270*position/100)+' 60 54)" stroke="white" stroke-width="5"/>'+
+    (livePot?'<text x="60" y="61" text-anchor="middle" font-size="12" fill="white" pointer-events="none">'+position+'%</text>':'')+'</g>';
+ }
  if(c.kind==='capacitor')return '<path d="M0 79H30M64 79H95" stroke="#b2bbc1" stroke-width="5"/><rect x="29" y="23" width="37" height="75" rx="12" fill="#278ac1"/><path d="M40 31v56" stroke="#c6ebfd" stroke-width="6"/><text x="47" y="111" fill="#466775" font-size="11" text-anchor="middle">'+(c.value??100)+'µF</text>';
  if(c.kind==='buzzer')return '<path d="M0 90H29M81 90H110" stroke="#bac3ca" stroke-width="5"/><rect x="21" y="20" width="70" height="79" rx="12" fill="#323b46"/><circle cx="55" cy="56" r="31" fill="#151f29" stroke="#68717d" stroke-width="5"/><circle cx="55" cy="56" r="9" fill="#46515f"/>';
  if(c.kind==='multimeter')return '<rect x="8" y="4" width="129" height="152" rx="13" fill="#e1ac34" stroke="#be8427" stroke-width="3"/><rect x="25" y="23" width="95" height="48" rx="5" fill="#a7bfba"/><text data-meter-id="'+c.id+'" x="116" y="57" font-size="22" text-anchor="end" font-family="monospace" fill="#27493e">'+probeText+'</text><circle cx="73" cy="112" r="27" fill="#323940"/><path d="M73 112v-18" stroke="white" stroke-width="4"/>';
@@ -545,13 +557,14 @@ function canvas(){
   const bendHandles=project.wires.filter(w=>w.id===selection).map(w=>
     (w.bends??[]).map((p,i)=>'<circle class="bend-handle" data-wire="'+w.id+'" data-bend-index="'+i+'" data-selected="'+(selectedBend?.id===w.id&&selectedBend.index===i)+'" cx="'+p.x+'" cy="'+p.y+'" r="8" fill="#ffffff" stroke="#17ad61" stroke-width="3" tabindex="0" role="button" aria-label="导线折点 '+(i+1)+'：按 Delete 删除"/>').join('')
   ).join('');
-  const readings=isRunning&&simulationMode==='classic'?evaluate(project,momentary.pressed):null;
+  const readings=isRunning&&simulationMode==='classic'?evaluate(electricalProject(),momentary.pressed):null;
  const insertedPins=new Set((project.insertions??[]).flatMap(x=>[x.componentId+'::'+x.pinId,x.boardId+'::'+x.holeId]));
  // Breadboards are the substrate: draw them behind inserted resistors and LEDs.
  const liveButtons=new Set(momentaryCanvasEnabled()?wiredMomentaryButtons().map(p=>p.id):[]);
  const renderPart=(c:Part,socketsOnly=false):string=>{
     const [w,h]=size[c.kind],board=c.kind==='breadboard';
     const liveMomentary=liveButtons.has(c.id);
+     const livePot=c.kind==='potentiometer'&&momentaryCanvasEnabled();
     const glow=c.kind==='led'&&isRunning&&(simulationMode==='classic'?readings?.lit:lastAnalysis?.leds[c.id]?.lit)?
       '<circle class="led-glow" cx="54" cy="49" r="52" fill="'+ledAppearance(c.ledColor).glow+'" opacity=".2"/>':'';
     const gpioGlow=c.kind==='led'&&unoPreview?.ok?
@@ -568,11 +581,11 @@ function canvas(){
           '<circle class="pin" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?4.4:c.kind==='arduino'?4:7)+'" fill="'+(board?'transparent':inserted?'#19bd89':'#e6c08a')+'" stroke="'+(inserted?'#057d62':board?'#b2c4cb':'#a58142')+'" stroke-width="'+(board?1.2:2)+'"><title>'+name+(inserted?' · 已插入':'')+'</title></circle>';
       }).join('');
     const layerClass=socketsOnly?'breadboard-sockets':'item '+(selectedIds.has(c.id)?'selected':'');
-    const accessibility=socketsOnly?'':liveMomentary?' role="group" aria-label="'+escape(labels[c.kind]+' '+(c.name||c.id))+'"':
+    const accessibility=socketsOnly?'':(liveMomentary||livePot)?' role="group" aria-label="'+escape(labels[c.kind]+' '+(c.name||c.id))+'"':
       ' tabindex="0" role="button" aria-label="'+escape(labels[c.kind]+' '+(c.name?c.name+' ':'')+c.id)+'" aria-pressed="'+selectedIds.has(c.id)+'"';
     return '<g class="'+layerClass+'" data-part="'+c.id+'"'+accessibility+
       ' transform="translate('+c.x+' '+c.y+')"><g transform="rotate('+c.rotation+' '+w/2+' '+h/2+')">'+
-      (socketsOnly?'':glow+gpioGlow+art(c,liveMomentary))+pinsSvg+'</g></g>';
+      (socketsOnly?'':glow+gpioGlow+art(c,liveMomentary,livePot))+pinsSvg+'</g></g>';
   };
   const boards=project.parts.filter(c=>c.kind==='breadboard');
   const substrate=boards.map(c=>renderPart(c)).join('');
@@ -937,7 +950,7 @@ function partPropertyFields(c:Part):string {
      LED_COLORS.map(color=>'<option value="'+color.value+'" '+(ledAppearance(c.ledColor).value===color.value?'selected':'')+'>'+color.label+'</option>').join('')+
      '</select><small>仅改变发光与灯罩外观，当前实验求解器尚未按波长调整器件物理模型。</small>':'')+
    (c.kind==='resistor'?resistorValueFields(c):
-    c.kind==='potentiometer'?'<label for="value">总阻值（Ω）</label><input id="value" type="number" min="1" max="1000000000" step="any" value="'+(c.value??10000)+'"/><label for="pot-position">滑片位置（%）</label><input id="pot-position" type="number" min="0" max="100" step="1" value="'+(c.wiperPercent??50)+'"/><small>线性电位器：0% 靠近 a，100% 靠近 b；端点保留 0.1Ω 接触近似。支持 DC/GPIO 静态求解，尚不支持 RC 暂态。</small>':
+    c.kind==='potentiometer'?'<label for="value">总阻值（Ω）</label><input id="value" type="number" min="1" max="1000000000" step="any" value="'+(c.value??10000)+'"/><label for="pot-position">滑片位置（%）</label><input id="pot-position" type="number" min="0" max="100" step="1" value="'+(c.wiperPercent??50)+'"/><small>线性电位器：0% 靠近 a，100% 靠近 b；端点保留 0.1Ω 接触近似。支持 DC/GPIO 静态求解；运行时可转动画布旋钮，临时位置不保存，停止或修改电路后恢复设计值。尚不支持 RC 暂态。</small>':
     c.kind==='battery'||c.kind==='capacitor'?'<label>数值 ('+(c.kind==='capacitor'?'µF':'V')+')</label><input id="value" type="number" min="'+(c.kind==='capacitor'?'0.001':'1')+'" step="any" value="'+(c.value??(c.kind==='capacitor'?100:1))+'"/>':'')+(c.kind==='capacitor'?'<label>初始电压（V）</label><input id="rc-initial" type="number" min="-1000" max="1000" step="any" value="'+(c.initialVolts??0)+'"/><small>按 t=0 初始状态计算，不模拟电路的历史充电过程。</small>':'');
 }
 function switchPropertyFields(c:Part,staged=false):string {
@@ -1556,11 +1569,11 @@ function activateWorkspaceView(view:WorkspaceView){
 }
 function resampleMomentaryPreview(){
  if(!unoPreview)return;
- const refreshed=refreshUnoSwitchPreview(project,unoPreviewTimeMs,momentary.pressed);
+ const refreshed=refreshUnoSwitchPreview(electricalProject(),unoPreviewTimeMs,momentary.pressed);
  unoPreview=refreshed.preview;unoPreviewTimeMs=refreshed.timeMs;
 }
 function render(keepMomentary=false){
- if(!keepMomentary&&momentary.clear())resampleMomentaryPreview();
+ if(!keepMomentary){knob.clear();if(momentary.clear())resampleMomentaryPreview();}
  profileEditorPhase('render-total',renderImpl);
 }
 function renderImpl(){
@@ -1568,8 +1581,8 @@ function renderImpl(){
  schematicComponentDrag.cancel();
  schematicBendDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
- lastGpio=gpioFrame?analyzeUnoGpioPreview(project,gpioFrame,momentary.pressed):null;
- lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(project,{pressedButtons:momentary.pressed}):null;
+ lastGpio=gpioFrame?analyzeUnoGpioPreview(electricalProject(),gpioFrame,momentary.pressed):null;
+ lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(electricalProject(),{pressedButtons:momentary.pressed}):null;
  const numberOfCapacitors=project.parts.filter(p=>p.kind==='capacitor').length;
  lastTransient=isRunning&&simulationMode==='rc'&&numberOfCapacitors<=1?analyzeRC(project):null;
  lastNetwork=isRunning&&simulationMode==='rc'&&numberOfCapacitors>1?analyzeRCNetwork(project,{durationSeconds:rcWindowSeconds}):null;
@@ -1579,7 +1592,7 @@ function renderImpl(){
    scopeCapacitorId=lastScopeCapture.capacitorIds[0];
  }
  if(!lastScopeCapture)scopeOpen=false;
- const report=simulationMode==='classic'?evaluate(project,momentary.pressed):null;
+ const report=simulationMode==='classic'?evaluate(electricalProject(),momentary.pressed):null;
  const details=lastAnalysis;
  const analysisHTML=details?'<div class="analysis-overview" role="status"><strong>实验性非线性 DC</strong><p>'+escape(details.reason)+'</p>'+
    (details.warnings.length?'<p class="analysis-warning">'+escape(details.warnings.slice(0,3).join('；'))+'</p>':'')+
@@ -2082,7 +2095,7 @@ function handleClick(e:CanvasClick){
    break;
  }
  case 'uno-preview-run':{
-   momentary.clear();isRunning=false;
+   resetUnoPreview();isRunning=false;
    const boards=project.parts.filter(p=>p.kind==='arduino').length;
    unoPreview=boards===1?compileUnoCircuitPreview(project):
      {ok:false,reason:'当前仅支持一块 Arduino Uno 的时序预览；请先保留恰好一块板卡'};
@@ -2097,14 +2110,14 @@ function handleClick(e:CanvasClick){
    }
    break;
  case 'uno-serial-export':{
-   const snapshot=unoPreview?.ok?sampleUnoSerialWithInputs(project,unoPreview,unoPreviewTimeMs,momentary.pressed):null;
+   const snapshot=unoPreview?.ok?sampleUnoSerialWithInputs(electricalProject(),unoPreview,unoPreviewTimeMs,momentary.pressed):null;
    if(snapshot)download(serialText(snapshot)+'\n','circuits-serial-monitor.txt');
    break;
  }
  case 'cancel-wire':clearWireDraft();connectionNotice='已取消接线';render();break;
  case 'parts':selection=null;selectedIds.clear();selectedWireIds.clear();selectedNoteId=null;notePlacement=false;showCode=false;showProjects=false;showExamples=false;render();break;
- case 'run':connectionNotice='';if(!isRunning)resetUnoPreview();isRunning=!isRunning;if(!isRunning)rcConvergence=null;render();break;
- case 'solver-mode':connectionNotice='';simulationMode=simulationMode==='classic'?'nonlinear':simulationMode==='nonlinear'?'rc':'classic';rcTimeIndex=0;rcTraceId='';scopeOpen=false;rcConvergence=null;render();break;
+ case 'run':connectionNotice='';if(!isRunning)resetUnoPreview();isRunning=!isRunning;if(!isRunning){runtimePotPositions.clear();rcConvergence=null;}render();break;
+ case 'solver-mode':connectionNotice='';runtimePotPositions.clear();resampleMomentaryPreview();simulationMode=simulationMode==='classic'?'nonlinear':simulationMode==='nonlinear'?'rc':'classic';rcTimeIndex=0;rcTraceId='';scopeOpen=false;rcConvergence=null;render();break;
  case 'rc-accuracy':if(lastNetwork?.ok&&isRunning){rcConvergence=assessRcConvergence(project,{durationSeconds:rcWindowSeconds});render()}break;
  case 'scope-open':if(lastScopeCapture){workspaceView='circuit';scopeOpen=true;render();app.querySelector<HTMLElement>('.scope-dialog [data-action="scope-close"]')?.focus()}break;
  case 'scope-close':scopeOpen=false;render();app.querySelector<HTMLElement>('[data-action="scope-open"]')?.focus();break;
@@ -2859,6 +2872,17 @@ const momentary=bindUnoMomentaryButtons(app,{
      controls.find(node=>node.getAttribute('data-uno-momentary')===focusId&&
        (node instanceof SVGElement)===(surface==='canvas'))?.focus({preventScroll:true});
    }
+ }
+});
+const knob=bindPotentiometerKnob(app,{
+ canStart:id=>momentaryCanvasEnabled()&&!pointerInput.busy&&!momentary.pressed.size&&project.parts.some(p=>p.id===id&&p.kind==='potentiometer'),
+ position:id=>runtimePotPositions.get(id)??project.parts.find(p=>p.id===id)?.wiperPercent??50,
+ change:(id,position)=>{
+   runtimePotPositions.set(id,position);
+   const top=app.querySelector<HTMLElement>('.inspector')?.scrollTop??0;
+   resampleMomentaryPreview();render(true);
+   const inspector=app.querySelector<HTMLElement>('.inspector');if(inspector)inspector.scrollTop=top;
+   Array.from(app.querySelectorAll<SVGElement>('[data-pot-knob]')).find(node=>node.getAttribute('data-pot-knob')===id)?.focus({preventScroll:true});
  }
 });
 const pointerInput=bindCanvasPointers(app,{

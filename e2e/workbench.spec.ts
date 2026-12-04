@@ -1943,3 +1943,57 @@ test('ordinary DC physical momentary cap updates both models without modifying h
  expect(await saved()).toBe(before);
  await page.reload();expect(await saved()).toBe(before);
 });
+
+test('runtime rotary potentiometer changes nonlinear voltage and classic current without persisting',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');
+ const parts=[{id:'b',kind:'battery',x:100,y:200,rotation:0,value:9},{id:'pot',kind:'potentiometer',x:380,y:180,rotation:90,value:1000,wiperPercent:50},
+  {id:'r',kind:'resistor',x:400,y:370,rotation:0,value:330},{id:'l',kind:'led',x:650,y:370,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','b','positive','pot','a'),wire('w2','pot','wiper','r','a'),wire('w3','r','b','l','anode'),wire('w4','l','cathode','b','negative')];
+ await page.locator('#file').setInputFiles({name:'runtime-pot.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Runtime pot',parts,wires,code:''}))});
+ const saved=()=>page.evaluate(()=>localStorage.getItem('circuits-project'));
+ const before=await saved(),part=page.locator('.item[data-part="pot"]'),knob=part.locator('[data-pot-knob="pot"]');
+ const run=page.locator('.topbar [data-action="run"]'),mode=page.locator('.topbar [data-action="solver-mode"]'),undo=page.locator('.topbar [data-action="undo"]');
+ const history=await undo.isEnabled();
+ await expect(knob).toHaveCount(0);await run.click();
+ await expect(knob).toHaveAttribute('aria-valuenow','50');
+ const point=(x:number,y:number)=>knob.evaluate((el,p)=>{
+  const s=(el as SVGGraphicsElement).getScreenCTM()!;const q=s.transformPoint(p);return {x:q.x,y:q.y};
+ },{x,y});
+ const top=await point(60,30),right=await point(84,54);
+ await page.mouse.move(top.x,top.y);await page.mouse.down();
+ await page.mouse.move(right.x,right.y,{steps:5});await page.mouse.up();
+ await expect(knob).toHaveAttribute('aria-valuenow','83');
+ await expect(part).not.toHaveClass(/selected/);
+ await knob.focus();await page.keyboard.press('Home');await expect(knob).toHaveAttribute('aria-valuenow','0');
+ const low=await page.locator('.bottom').innerText();
+ await page.keyboard.press('End');await expect(knob).toHaveAttribute('aria-valuenow','100');
+ expect(await page.locator('.bottom').innerText()).not.toBe(low);
+ expect(await saved()).toBe(before);expect(await undo.isEnabled()).toBe(history);
+ await mode.click();await expect(knob).toHaveAttribute('aria-valuenow','50');
+ await knob.focus();await page.keyboard.press('Shift+ArrowRight');await expect(knob).toHaveAttribute('aria-valuenow','60');
+ await page.keyboard.press('Home');const first=await page.locator('.analysis-overview').innerText();
+ await page.keyboard.press('End');expect(await page.locator('.analysis-overview').innerText()).not.toBe(first);
+ await mode.click();await expect(knob).toHaveCount(0);
+ await run.click();await expect(part).toHaveAttribute('role','button');
+ expect(await saved()).toBe(before);expect(await undo.isEnabled()).toBe(history);
+ await page.reload();expect(await saved()).toBe(before);
+});
+test('Arduino runtime rotary potentiometer updates digital input at retained time',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});await page.goto('/');
+ const parts=[{id:'uno',kind:'arduino',x:100,y:200,rotation:0},{id:'pot',kind:'potentiometer',x:400,y:180,rotation:0,value:10000,wiperPercent:0},
+  {id:'r',kind:'resistor',x:400,y:370,rotation:0,value:330},{id:'l',kind:'led',x:650,y:370,rotation:0}];
+ const wire=(id:string,a:string,ap:string,b:string,bp:string)=>({id,from:{componentId:a,pinId:ap},to:{componentId:b,pinId:bp},color:'#35b65d'});
+ const wires=[wire('w1','uno','5v','pot','a'),wire('w2','pot','b','uno','gnd'),wire('w3','pot','wiper','uno','a0'),wire('w4','uno','d6','r','a'),wire('w5','r','b','l','anode'),wire('w6','l','cathode','uno','gnd')];
+ const code='void setup(){pinMode(A0,INPUT);pinMode(6,OUTPUT);}void loop(){if(digitalRead(A0)==HIGH){digitalWrite(6,HIGH);}else{digitalWrite(6,LOW);}delay(10);}';
+ await page.locator('#file').setInputFiles({name:'uno-runtime-pot.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:2,name:'Uno pot',parts,wires,code}))});
+ const before=await page.evaluate(()=>localStorage.getItem('circuits-project'));
+ await page.locator('.topbar [data-action="code"]').click();await page.locator('[data-action="uno-preview-run"]').click();
+ const knob=page.locator('[data-pot-knob="pot"]'),glow=page.locator('[data-gpio-glow="l"]'),time=page.locator('#uno-time-exact');
+ await time.fill('37');await time.press('Tab');await expect(glow).toHaveAttribute('opacity','0.28');
+ await knob.focus();await page.keyboard.press('End');await expect(glow).toHaveAttribute('opacity','0');await expect(time).toHaveValue('37');
+ await page.keyboard.press('Home');await expect(glow).toHaveAttribute('opacity','0.28');
+ await page.locator('[data-action="uno-preview-stop"]').click();await expect(knob).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('circuits-project'))).toBe(before);
+});
