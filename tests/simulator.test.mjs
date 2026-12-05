@@ -226,9 +226,19 @@ test('invalid insertion owners, pad IDs and duplicate leg attachments are reject
 test('a fully breadboard-routed series resistor and LED gives a valid DC result',()=>{
  const p=demo(),b=p.parts.find(c=>c.id==='bb1'),r=p.parts.find(c=>c.id==='r1'),l=p.parts.find(c=>c.id==='l1');
  r.x=b.x+28;r.y=b.y+67-30;
- l.x=b.x+28+144;l.y=b.y+67-65;
+ // The resistor output and LED input share column 8 electrically, not
+ // the same physical socket. Put the LED in the adjacent b row.
+ l.x=b.x+28+144;l.y=b.y+67+9-65;
  const contacts=reconcileInsertions(p);
  assert.equal(contacts.insertions.length,4);
+ const socket=(componentId,pinId)=>contacts.insertions.find(i=>i.componentId===componentId&&i.pinId===pinId)?.holeId;
+ assert.equal(socket('r1','a'),'hole-a-0');
+ assert.equal(socket('r1','b'),'hole-a-8');
+ assert.equal(socket('l1','anode'),'hole-b-8');
+ assert.equal(socket('l1','cathode'),'hole-b-14');
+ assert.equal(new Set(contacts.insertions.map(i=>i.boardId+'::'+i.holeId)).size,4);
+ const net=buildNetlist(contacts);
+ assert.equal(net.netOf({componentId:'r1',pinId:'b'}),net.netOf({componentId:'l1',pinId:'anode'}));
  contacts.wires=[
    wire('power','b1','positive','bb1','hole-c-0'),
    wire('ground','b1','negative','bb1','hole-c-14')
