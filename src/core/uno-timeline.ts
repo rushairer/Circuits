@@ -1,5 +1,5 @@
 /** Navigation for the bounded teaching preview, not an execution clock. */
-type Timeline={periodMs:number;events:readonly {offsetMs:number}[];loopSerial:readonly {offsetMs:number}[];
+type Timeline={periodMs:number;events:readonly {offsetMs:number}[];loopSerial:readonly {offsetMs:number;analogCaptureMs?:number}[];
  setupDurationMs?:number;setupEvents?:readonly {offsetMs:number}[];setupSerial?:readonly {offsetMs:number}[];
  d13ConfiguredAtMs?:number|null;serialStartedAtMs?:number|null;
  gpio?:readonly {configuredAtMs:number;setupEvents:readonly {offsetMs:number}[];events:readonly {offsetMs:number}[]}[]};
@@ -14,7 +14,7 @@ export function clampUnoTimelineTime(timeline:Timeline,value:number):number|null
 export function stepUnoTimeline(timeline:Timeline,time:number,direction:-1|1):number{
  const end=unoTimelineEnd(timeline),at=clampUnoTimelineTime(timeline,time)??0;
  const start=timeline.setupDurationMs??0,period=timeline.periodMs,cycle=Math.max(0,Math.floor((at-start)/period));
- const offsets=new Set([0,...timeline.events.map(e=>e.offsetMs),...timeline.loopSerial.map(e=>e.offsetMs),...(timeline.gpio??[]).flatMap(p=>p.events.map(e=>e.offsetMs))]);
+ const offsets=new Set([0,...timeline.events.map(e=>e.offsetMs),...timeline.loopSerial.flatMap(e=>e.analogCaptureMs===undefined?[e.offsetMs]:[e.offsetMs,e.analogCaptureMs]),...(timeline.gpio??[]).flatMap(p=>p.events.map(e=>e.offsetMs))]);
  let best=direction===1?end:0;
  const consider=(target:number)=>{
   if(direction===1&&target>at&&target<best)best=target;

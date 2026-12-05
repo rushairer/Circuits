@@ -451,3 +451,13 @@ test('potentiometer ADC and serial use actual DC divider, default high-Z, and ev
  }
  assert.deepEqual(p,before);
 });
+
+test('ADC local retains actual wired input at capture rather than later serial output',async()=>{
+ const {compileUnoCircuitPreview,sampleUnoSerialWithInputs}=await import('../.test-dist/core/gpio-preview.js');
+ const p=project();connect(p,'uno','d6','uno','a0');
+ p.code='void setup(){pinMode(6,OUTPUT);Serial.begin(9600);}void loop(){digitalWrite(6,HIGH);int value=analogRead(A0);delay(5);digitalWrite(6,LOW);Serial.println(value / 4);Serial.println(analogRead(A0));delay(5);}';
+ const before=structuredClone(p),r=compileUnoCircuitPreview(p);
+ assert.ok(r.ok,r.reason);
+ assert.deepEqual(sampleUnoSerialWithInputs(p,r,15).lines.map(l=>l.text),['255','0','255','0']);
+ assert.deepEqual(p,before);
+});

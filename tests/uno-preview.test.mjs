@@ -368,3 +368,29 @@ test('serial analogRead accepts fixed Uno channels and aliases without pinMode, 
  }
  assert.equal(compileUnoPreview('void setup(){Serial.begin(9600);Serial.println(analogRead(A0));}void loop(){delay(1);}').ok,false);
 });
+
+test('loop-local ADC serial capture preserves declaration time and integer division per cycle',async()=>{
+ const {stepUnoTimeline}=await import('../.test-dist/core/uno-timeline.js');
+ const r=compileUnoPreview('void setup(){Serial.begin(9600);pinMode(6,OUTPUT);delay(5);}void loop(){delay(2);digitalWrite(6,HIGH);int value=analogRead(A0);delay(3);digitalWrite(6,LOW);Serial.print(value);Serial.println(value / 4);delay(5);}');
+ assert.ok(r.ok,r.reason);
+ assert.deepEqual(r.loopSerial.map(e=>[e.offsetMs,e.analogPin,e.analogCaptureMs,e.analogDivisor]),[[5,14,2,1],[5,14,2,4]]);
+ const read=(pin,at)=>{assert.equal(pin,14);assert.equal(sampleUnoPreview(r,at).gpio.find(p=>p.pin===6).high,true);return at===7?'511':'1023';};
+ assert.deepEqual(sampleUnoSerial(r,20,undefined,read).lines,[{timeMs:10,text:'511127'},{timeMs:20,text:'1023255'}]);
+ for(const marker of ['[UNWIRED]','[FLOATING]','[UNRESOLVED]','[BUDGET]'])assert.equal(sampleUnoSerial(r,10,undefined,()=>marker).lines[0].text,marker+marker);
+ const capture=compileUnoPreview('void setup(){Serial.begin(9600);}void loop(){delay(2);int value=analogRead(A0);delay(3);Serial.println(value);delay(5);}');
+ assert.ok(capture.ok,capture.reason);assert.equal(stepUnoTimeline(capture,0,1),2);assert.equal(stepUnoTimeline(capture,2,1),5);
+});
+test('ADC locals reject forward references, shadowing, mutation, unsafe arithmetic and ambiguous reads',()=>{
+ const setup='void setup(){Serial.begin(9600);pinMode(6,OUTPUT);pinMode(A1,OUTPUT);}void loop(){';
+ const declaration='int value=analogRead(A0);';
+ for(const body of [
+  'Serial.println(value);'+declaration, declaration+'value=1;Serial.println(value);',
+  declaration+declaration+'Serial.println(value);', 'int A0=analogRead(A0);Serial.println(A0);',
+  'int analogRead=analogRead(A0);Serial.println(analogRead);','int value=analogRead(A1);Serial.println(value);',
+  declaration+'digitalWrite(6,HIGH);Serial.println(value);',declaration+'Serial.println(value/0);',
+  declaration+'Serial.println(value/32768);',declaration+'Serial.println(value+1);',
+  declaration+'Serial.println(window.alert(value));',declaration+'for(int value=0;value<2;value++){Serial.println(value);}',
+  'for(int i=0;i<2;i++){'+declaration+'Serial.println(value);}',declaration
+ ])assert.equal(compileUnoPreview(setup+body+'delay(10);}').ok,false,body);
+ assert.equal(compileUnoPreview('void setup(){Serial.begin(9600);'+declaration+'}void loop(){delay(10);}').ok,false);
+});

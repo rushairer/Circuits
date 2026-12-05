@@ -4,13 +4,14 @@ import { parseUnoInputBranch, stableUnoInput } from './uno-conditional.js';
  * Sandboxed, deterministic Arduino teaching preview (no AVR/C++ execution).
  * Static grammar only: fixed setup OUTPUT/INPUT/INPUT_PULLUP pinMode, output digitalWrite, delay, bounded literal
  * Serial.begin/print/println, loop-only serial digitalRead/analogRead and simple static for loops.
- * No eval, variable expressions, user I/O, timers, dynamic imports, general control flow,
+ * Loop-local int ADC captures and optional constant integer division for serial output.
+ * No eval, general variable expressions, user I/O, timers, dynamic imports, general control flow,
  * except a single fixed input branch proven stable under either output state; no PWM, ADC timing or external libraries.
  */
 export interface UnoLevelEvent {offsetMs:number;high:boolean}
 export interface UnoPinTimeline {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configuredAtMs:number;initialHigh:boolean;setupEvents:UnoLevelEvent[];events:UnoLevelEvent[]}
 export interface UnoPinFrame {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configured:boolean;high:boolean}
-export interface UnoSerialEvent {offsetMs:number;text:string;newline:boolean;readPin?:number;analogPin?:number}
+export interface UnoSerialEvent {offsetMs:number;text:string;newline:boolean;readPin?:number;analogPin?:number;analogCaptureMs?:number;analogDivisor?:number}
 export type UnoPreviewResult =
  | {ok:true;periodMs:number;initialHigh:boolean;events:readonly UnoLevelEvent[];
     d13Configured:boolean;serialBaud:number|null;gpio:readonly UnoPinTimeline[];
@@ -25,7 +26,7 @@ export interface UnoSerialSnapshot {
  baudRate:number;lines:readonly UnoSerialLine[];pending:string;
  truncated:boolean;emittedEvents:number
 }
-type Operation={name:'pinMode'|'digitalWrite'|'delay'|'Serial.begin'|'Serial.print'|'Serial.println';args:string};
+type Operation={name:'adcLocal'|'pinMode'|'digitalWrite'|'delay'|'Serial.begin'|'Serial.print'|'Serial.println';args:string};
 const MAX_SOURCE_BYTES=12000;
 const MAX_OPERATIONS=128;
 const MAX_REPEAT_COUNT=16;
@@ -69,12 +70,13 @@ function stripComments(source:string):string|null {
  */
 function statements(body:string,label:string,allowRepeat=true):{items:Operation[];reason:string|null} {
  const items:Operation[]=[];
- let position=0;
+ let position=0,sawRepeat=false;
  while(position<body.length){
    while(position<body.length&&/\s/.test(body[position]))position++;
    if(position===body.length)break;
    const remaining=body.slice(position);
    if(/^for\b/.test(remaining)){
+     sawRepeat=true;
      if(!allowRepeat)return {items:[],reason:label+' 不支持嵌套 for 循环'};
      const header=/^for\s*\(\s*int\s+([A-Za-z_]\w*)\s*=\s*0\s*;\s*\1\s*<\s*(\d{1,2})\s*;\s*\1\+\+\s*\)\s*\{/.exec(remaining);
      if(!header)return {items:[],reason:label+' 仅支持 for(int i=0; i<N; i++) 的固定次数循环'};
@@ -111,12 +113,15 @@ function statements(body:string,label:string,allowRepeat=true):{items:Operation[
    const text=body.slice(position,end).trim();
    if(text){
      const match=/^(pinMode|digitalWrite|delay|Serial\.begin|Serial\.print|Serial\.println)\s*\(\s*([\s\S]*?)\s*\)$/.exec(text);
-     if(!match)return {items:[],reason:label+' 包含不支持的语句：'+text.slice(0,70)};
-     items.push({name:match[1] as Operation['name'],args:match[2].trim()});
+     if(match)items.push({name:match[1] as Operation['name'],args:match[2].trim()});
+     else if(allowRepeat&&/^int\s+[A-Za-z_]\w*\s*=\s*analogRead\s*\(\s*(?:[A-Za-z_]\w*|\d{1,2})\s*\)$/.test(text))
+       items.push({name:'adcLocal',args:text});
+     else return {items:[],reason:label+' 包含不支持的语句：'+text.slice(0,70)};
      if(items.length>MAX_OPERATIONS)return {items:[],reason:'指令数量超过 '+MAX_OPERATIONS+' 条'};
    }
    position=end+1;
  }
+ if(sawRepeat&&items.some(i=>i.name==='adcLocal'))return {items:[],reason:label+' 暂不支持 ADC 局部变量与 for 循环混用'};
  return {items,reason:null};
 }
 
@@ -230,6 +235,15 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
    // Arduino Uno accepts channel numbers 0–5 as well as A0–A5 (14–19).
    return n<=5?n+14:n>=14&&n<=19?n:null;
  };
+ // Capture declarations are loop-local and immutable within one iteration.
+ const locals=new Map<string,{pin:number;offsetMs:number}>();
+ const localRead=(value:string)=>{
+   const match=/^([A-Za-z_]\w*)(?:\s*\/\s*([1-9]\d{0,4}))?$/.exec(value);
+   if(!match)return null;
+   const local=locals.get(match[1]),divisor=Number(match[2]??1);
+   return local&&divisor<=32767?{...local,divisor}:null;
+ };
+ const reserved=new Set('alignas alignof and and_eq asm auto bitand bitor bool break case catch char char16_t char32_t class compl const constexpr const_cast continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq HIGH LOW INPUT OUTPUT INPUT_PULLUP Serial pinMode digitalWrite digitalRead analogRead analogWrite delay setup loop'.split(' '));
  const printEvents=(items:readonly Operation[],allowRead=false)=>{
    const entries:UnoSerialEvent[]=[];
    let count=0;
@@ -238,9 +252,11 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
        const value=serialLiteral(item.args);
        const pin=allowRead&&value===null?readPin(item.args):null;
        const adc=allowRead&&value===null?analogPin(item.args):null;
-       if(value===null&&pin===null&&adc===null)return null;
+       const local=allowRead&&value===null&&pin===null&&adc===null?localRead(item.args):null;
+       if(value===null&&pin===null&&adc===null&&!local)return null;
        entries.push({offsetMs:count,text:value??'',
-         newline:item.name==='Serial.println',...(pin!==null?{readPin:pin}:{}),...(adc!==null?{analogPin:adc}:{})});
+         newline:item.name==='Serial.println',...(pin!==null?{readPin:pin}:{}),...(adc!==null?{analogPin:adc}:{}),
+         ...(local?{analogPin:local.pin,analogCaptureMs:local.offsetMs,analogDivisor:local.divisor}:{})});
        if(entries.length>MAX_EVENTS_PER_SEGMENT)return null;
      }
      if(item.name==='delay')count+=Number(item.args);
@@ -279,6 +295,7 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
  if(serialBaud!==null&&(pins.has(0)||pins.has(1)))return fail('串口预览与 D0/D1 GPIO 配置不能同时使用');
  let offset=0;
  let lastReadOffset=-1;
+ const usedLocals=new Set<string>();
  for(const item of loop.items){
    const args=pinArgs(item.args),pin=pinNumber(args[0]);
    const output=pin===null?undefined:pins.get(pin);
@@ -293,17 +310,32 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
      if(delay>MAX_DELAY_MS)return fail('单次 delay 不能超过 60000ms');
      offset+=delay;
      if(offset>MAX_CYCLE_MS)return fail('一个 loop 周期不能超过 120000ms');
+   }else if(item.name==='adcLocal'){
+     const declaration=/^int\s+([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(item.args)!;
+     const name=declaration[1],adc=analogPin(declaration[2]);
+     if(aliases.has(name)||reserved.has(name)||locals.has(name)||/^__|^_[A-Z]/.test(name)||locals.size>=16)
+       return fail('ADC 局部变量名称冲突或超过 16 个');
+     if(adc===null||pins.has(adc)&&pins.get(adc)?.mode===undefined)
+       return fail('ADC 局部变量仅支持非 OUTPUT 的固定 A0–A5 输入');
+     locals.set(name,{pin:adc,offsetMs:offset});
+     lastReadOffset=offset;
    }else if((item.name==='Serial.print'||item.name==='Serial.println')&&serialBaud!==null){
      if(serialLiteral(item.args)===null){
+       const local=localRead(item.args);
+       if(local){
+         usedLocals.add(item.args.match(/^[A-Za-z_]\w*/ )![0]);
+         continue;
+       }
        const input=readPin(item.args);
        const adc=analogPin(item.args);
        if(adc!==null){
          if(pins.has(adc)&&pins.get(adc)?.mode===undefined)return fail('串口 analogRead 不支持配置为 OUTPUT 的模拟引脚');
-       }else if(input===null||pins.get(input)?.mode===undefined)return fail('串口读取仅支持已配置 INPUT / INPUT_PULLUP 的 digitalRead，或固定 A0–A5 的 analogRead');
+       }else if(input===null||pins.get(input)?.mode===undefined)return fail('串口读取仅支持已配置 INPUT / INPUT_PULLUP 的 digitalRead，或固定 A0–A5 的 analogRead / 已声明的 ADC 局部变量（可除以正整数）');
        lastReadOffset=offset;
      }
    }else return fail('loop 仅支持已配置 OUTPUT 引脚的 digitalWrite、整数 delay 和已初始化串口的字面量或 digitalRead / analogRead print/println');
  }
+ if([...locals.keys()].some(name=>!usedLocals.has(name)))return fail('ADC 局部变量必须用于串口输出；暂不支持其他用途');
  if(offset<1)return fail('loop 需要正数 delay 才能构成有界循环');
  if([...pins.values()].some(p=>p.events.some(e=>e.offsetMs>=offset)))return fail('最后一次 digitalWrite 后应有正数 delay，以定义周期终点');
  const setupSerial=printEvents(setup.items),loopSerial=printEvents(loop.items,true);
@@ -364,7 +396,7 @@ export function sampleUnoPreview(result:UnoPreviewResult,elapsedMs:number):UnoPr
 export function sampleUnoSerial(result:UnoPreviewResult,elapsedMs:number,resolveRead?:(pin:number,timeMs:number)=>string,resolveAnalog?:(pin:number,timeMs:number)=>string):UnoSerialSnapshot|null {
  const frame=sampleUnoPreview(result,elapsedMs);
  if(!result.ok||!frame||result.serialBaud===null)return null;
- type Timed={timeMs:number;text:string;newline:boolean;readPin?:number;analogPin?:number};
+ type Timed={timeMs:number;text:string;newline:boolean;readPin?:number;analogPin?:number;analogCaptureTimeMs?:number;analogDivisor?:number};
  const reverse:Timed[]=[];
  const {cycle,phaseMs}=frame;
  const setupEntries=result.setupSerial.filter(event=>event.offsetMs<=frame.elapsedMs);
@@ -376,7 +408,9 @@ export function sampleUnoSerial(result:UnoPreviewResult,elapsedMs:number,resolve
        const item=result.loopSerial[i];
        if(c===cycle&&item.offsetMs>phaseMs)continue;
        reverse.push({timeMs:result.setupDurationMs+c*result.periodMs+item.offsetMs,
-         text:item.text,newline:item.newline,readPin:item.readPin,analogPin:item.analogPin});
+         text:item.text,newline:item.newline,readPin:item.readPin,analogPin:item.analogPin,
+         analogCaptureTimeMs:item.analogCaptureMs===undefined?undefined:result.setupDurationMs+c*result.periodMs+item.analogCaptureMs,
+         analogDivisor:item.analogDivisor});
      }
    }
  }
@@ -389,8 +423,11 @@ export function sampleUnoSerial(result:UnoPreviewResult,elapsedMs:number,resolve
  const lines:UnoSerialLine[]=[];
  let pending='',lastTime=0,truncated=emittedEvents>reverse.length;
  for(const item of reverse.reverse()){
-   const value=item.analogPin!==undefined?(resolveAnalog?.(item.analogPin,item.timeMs)??'[UNRESOLVED]'):
+   const raw=item.analogPin!==undefined?(resolveAnalog?.(item.analogPin,item.analogCaptureTimeMs??item.timeMs)??'[UNRESOLVED]'):
      item.readPin===undefined?item.text:(resolveRead?.(item.readPin,item.timeMs)??'[UNRESOLVED]');
+   // Unknown markers must survive arithmetic, never become NaN or zero.
+   const value=item.analogDivisor!==undefined&&/^\d{1,4}$/.test(raw)&&Number(raw)<=1023?
+     String(Math.trunc(Number(raw)/item.analogDivisor)):raw;
    const joined=pending+value;
    pending=joined.length>MAX_LINE_CHARS?joined.slice(-MAX_LINE_CHARS):joined;
    if(joined.length>MAX_LINE_CHARS)truncated=true;
