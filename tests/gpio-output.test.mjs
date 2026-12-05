@@ -478,3 +478,55 @@ test('literal PWM phase drives actual wired LED through joint DC solver without 
  }
  assert.equal(JSON.stringify(p),saved);
 });
+
+test('PWM joint timer phase weights retain correlations and exact model duty counts',async()=>{
+ const {unoPwmPhaseWeights}=await import('../.test-dist/core/uno-pwm.js');
+ for(const pin of [3,5,6,9,10,11])for(const duty of [0,1,64,128,254,255]){
+  const r=unoPwmPhaseWeights([{pin,duty}]);
+  const expected=duty===0?0:duty===255?r.periodTicks:[5,6].includes(pin)?duty:2*duty-1;
+  assert.equal(r.states.find(s=>s.highMask===1)?.ticks??0,expected);
+ }
+ const same=unoPwmPhaseWeights([{pin:9,duty:128},{pin:10,duty:128}]);
+ assert.deepEqual(same.states,[{highMask:0,ticks:255},{highMask:3,ticks:255}]);
+ const channels=[{pin:5,duty:1},{pin:6,duty:127},{pin:9,duty:1},{pin:10,duty:128}];
+ const mixed=unoPwmPhaseWeights(channels),counts=new Map();
+ for(let tick=0;tick<65280;tick++){
+  let mask=0;
+  channels.forEach(({pin,duty},i)=>{
+   if(([5,6].includes(pin)?tick%256:Math.min(tick%510,510-tick%510))<duty)mask|=1<<i;
+  });
+  counts.set(mask,(counts.get(mask)??0)+1);
+ }
+ assert.equal(mixed.periodTicks,65280);
+ assert.deepEqual(mixed.states,[...counts].sort((a,b)=>a[0]-b[0]).map(([highMask,ticks])=>({highMask,ticks})));
+ assert.equal(unoPwmPhaseWeights([{pin:9,duty:128},{pin:9,duty:64}]),null);
+});
+
+test('PWM display average solves HIGH and LOW states but preserves instantaneous readings and design',async()=>{
+ const {compileUnoCircuitPreview,analyzeUnoGpioDisplay,analyzeUnoGpioPreview,unoGpioGlowOpacity}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();branch(p,'d9','1',330);
+ p.code='void setup(){pinMode(9,OUTPUT);}void loop(){analogWrite(9,128);delay(10);digitalWrite(9,LOW);delay(10);}';
+ const before=structuredClone(p),r=compileUnoCircuitPreview(p);assert.ok(r.ok,r.reason);
+ const hi=analyzeUnoGpioPreview(p,sampleUnoPreview(r,0)),lo=analyzeUnoGpioPreview(p,sampleUnoPreview(r,1));
+ for(const t of [0,1,2]){
+  const a=analyzeUnoGpioDisplay(p,sampleUnoPreview(r,t));assert.ok(a?.ok,a?.reason);
+  assert.ok(a.pwmAverage?.ok);assert.equal(a.pwmAverage.states,2);
+  near(a.pwmAverage.leds.l1.meanMilliAmps,(hi.leds.l1.currentMilliAmps+lo.leds.l1.currentMilliAmps)/2);
+  assert.equal(a.leds.l1.lit,t!==1);assert.equal(unoGpioGlowOpacity(a,'l1'),'0.14');
+ }
+ const off=analyzeUnoGpioDisplay(p,sampleUnoPreview(r,10));assert.equal(off.pwmAverage,undefined);assert.equal(unoGpioGlowOpacity(off,'l1'),'0');
+ assert.deepEqual(p,before);
+});
+
+test('PWM average refuses a phase-specific hard short and preserves same-timer correlation',async()=>{
+ const {compileUnoCircuitPreview,analyzeUnoGpioDisplay,unoGpioGlowOpacity}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();branch(p,'d9','1',330);connect(p,'uno','d9','uno','d10');
+ const sketch=duty=>'void setup(){pinMode(9,OUTPUT);pinMode(10,OUTPUT);}void loop(){analogWrite(9,128);analogWrite(10,'+duty+');delay(10);}';
+ p.code=sketch(128);let r=compileUnoCircuitPreview(p);assert.ok(r.ok,r.reason);
+ let a=analyzeUnoGpioDisplay(p,sampleUnoPreview(r,0));assert.ok(a.pwmAverage?.ok);assert.equal(a.pwmAverage.states,2);
+ p.code=sketch(64);r=compileUnoCircuitPreview(p);assert.ok(r.ok,r.reason);
+ a=analyzeUnoGpioDisplay(p,sampleUnoPreview(r,0));assert.ok(a.ok,a.reason);
+ assert.equal(a.pwmAverage?.ok,false);assert.match(a.pwmAverage.reason,/相位/);assert.equal(unoGpioGlowOpacity(a,'l1'),'0');
+});

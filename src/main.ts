@@ -26,8 +26,7 @@ import { demo, validProject, parts, labels, pins, size, type Project, type Kind,
 import { evaluate } from './core/simulator.js';
 import { unoTimelineEnd,clampUnoTimelineTime,stepUnoTimeline } from './core/uno-timeline.js';
 import { sampleUnoPreview, type UnoPreviewResult, type UnoSerialSnapshot } from './core/uno-preview.js';
-import { analyzeUnoGpioPreview, hasUnoExternalWiring, sampleUnoSerialWithInputs, compileUnoCircuitPreview, refreshUnoSwitchPreview } from './core/gpio-preview.js';
-import type { GpioOutputAnalysis } from './core/gpio-output.js';
+import { analyzeUnoGpioDisplay, unoGpioGlowOpacity, hasUnoExternalWiring, sampleUnoSerialWithInputs, compileUnoCircuitPreview, refreshUnoSwitchPreview, type UnoGpioDisplayAnalysis } from './core/gpio-preview.js';
 import { analyzeDC, type DcAnalysis } from './core/dc-analysis.js';
 import { analyzeRC, type RcAnalysis, type RcSample } from './core/rc-transient.js';
 import { analyzeRCNetwork, type RcNetworkAnalysis } from './core/rc-network.js';
@@ -113,7 +112,7 @@ let unoPreview:UnoPreviewResult|null=null;
 let unoPreviewTimeMs=0;
 // Retain switch controls after a failed re-solve so the user can recover.
 let unoSwitchPreviewActive=false;
-let lastGpio:GpioOutputAnalysis|null=null;
+let lastGpio:UnoGpioDisplayAnalysis|null=null;
 let persistOK=true;
 let showProjects=false;
 let showExamples=false;
@@ -276,9 +275,23 @@ function updateRcMeterReadouts(){
    }
  }
 }
+function gpioPwmAverageMarkup():string {
+ const avg=lastGpio?.pwmAverage;
+ if(!avg)return '';
+ if(!avg.ok)return '<p class="gpio-d13-warning" id="gpio-pwm-average">'+escape(avg.reason)+'；平均亮度不可用</p>';
+ const readings=project.parts.filter(p=>p.kind==='led').map(p=>{
+  const r=avg.leds[p.id];
+  if(!r)return '';
+  return '<div class="gpio-reading"><span>LED '+escape(p.id)+' · PWM 平均电流</span><strong data-gpio-pwm-average="'+escape(p.id)+'">'+
+   r.meanMilliAmps.toFixed(3)+'mA'+(r.overcurrent?' · 某相位过流':'')+'</strong></div>';
+ }).join('');
+ return '<div id="gpio-pwm-average">'+readings+'<small>冻结当前占空比与电路，联合求解 '+avg.states+
+  ' 种相位；当前引脚和负载读数仍是瞬时值。发光为相对峰值电流近似，不模拟连续时间、视觉响应或真实亮度。</small>'+
+  (avg.warnings.length?'<p class="gpio-d13-warning">'+escape(avg.warnings.join('；'))+'</p>':'')+'</div>';
+}
 function gpioSummaryMarkup():string {
  if(!lastGpio)return '';
- if(!lastGpio.ok)return '<p class="gpio-d13-warning">'+escape(lastGpio.reason)+'</p>';
+ if(!lastGpio.ok)return '<p class="gpio-d13-warning">'+escape(lastGpio.reason)+'</p>'+gpioPwmAverageMarkup();
  const readings=project.parts.filter(p=>p.kind==='led').map(p=>{
    const sample=lastGpio?.leds[p.id];
    if(!sample)return '';
@@ -322,7 +335,7 @@ function gpioSummaryMarkup():string {
  const power=lastGpio.power5V;
  const powerReading=power?'<div class="gpio-reading"><span>5V 端子 · 教学供电</span><strong id="gpio-5v-reading">'+power.volts.toFixed(3)+'V · '+power.milliAmps.toFixed(3)+'mA</strong></div><small>5V 端子采用 0.1Ω 等效串联阻抗；未模拟稳压器限流、板卡耗电或热损坏。</small>':'';
  return '<p>'+escape(lastGpio.reason)+'</p>'+pinReadings+openReadings+pullUpReadings+inputReadings+(inputReadings?'<small>固定 5V 教学参考：≤1.5V 为 LOW，≥3.0V 为 HIGH（仅 0–5V 范围），中间电压不确定；此处为当前电气快照；串口 digitalRead 按各输出事件时刻独立求解。</small>':'')+adcReadings+(adcReadings?'<small>ADC：固定 5V 参考，0–1023，按当前电气快照量化；不模拟采样时间、噪声或输入电容。</small>':'')+powerReading+
-   readings+(lastGpio.warnings.length?'<p class="gpio-d13-warning">'+
+   readings+gpioPwmAverageMarkup()+(lastGpio.warnings.length?'<p class="gpio-d13-warning">'+
       escape(lastGpio.warnings.join('；'))+'</p>':'')+
    '<small>仅为 5V/25Ω 输出级教学模型，灯亮由真实引脚网络计算；并非实际 AVR 芯片或 GPIO 额定值认证。</small>';
 }
@@ -408,7 +421,7 @@ function refreshUnoPreview(){
  if(!unoPreview?.ok)return;
  const frame=sampleUnoPreview(unoPreview,unoPreviewTimeMs);
  if(!frame)return;
- lastGpio=analyzeUnoGpioPreview(electricalProject(),frame,momentary.pressed);
+ lastGpio=analyzeUnoGpioDisplay(electricalProject(),frame,momentary.pressed);
  const label=app.querySelector<HTMLElement>('#uno-level');
  if(label){const level=unoBoardLevel(frame.gpio,13);label.textContent=UNO_BOARD_LEVEL_TEXT[level];label.dataset.level=level;}
  for(const pin of frame.gpio){
@@ -439,8 +452,7 @@ function refreshUnoPreview(){
  if(ext)ext.innerHTML=gpioSummaryMarkup();
  app.querySelectorAll<SVGCircleElement>('[data-gpio-glow]').forEach(el=>{
    const id=el.getAttribute('data-gpio-glow')!;
-   const lit=lastGpio?.ok&&lastGpio.leds[id]?.lit;
-   el.setAttribute('opacity',lit?'0.28':'0');
+   el.setAttribute('opacity',unoGpioGlowOpacity(lastGpio,id));
  });
  const inspector=app.querySelector<HTMLElement>('#gpio-led-inspector');
  const selected=selection&&lastGpio?.ok?lastGpio.leds[selection]:null;
@@ -574,7 +586,7 @@ function canvas(){
       '<circle class="led-glow" cx="54" cy="49" r="52" fill="'+ledAppearance(c.ledColor).glow+'" opacity=".2"/>':'';
     const gpioGlow=c.kind==='led'&&unoPreview?.ok?
       '<circle data-gpio-glow="'+c.id+'" cx="54" cy="49" r="52" fill="'+ledAppearance(c.ledColor).glow+'" opacity="'+
-      (lastGpio?.ok&&lastGpio.leds[c.id]?.lit?'0.28':'0')+'"/>':'';
+      unoGpioGlowOpacity(lastGpio,c.id)+'"/>':'';
     // Dense board rows are spaced 9 world units: a broad hit halo would
     // cover all conductor paths on the surface. Board art itself uses
     // nearby-terminal fallback; only the real hole centers capture above wires.
@@ -1586,7 +1598,7 @@ function renderImpl(){
  schematicComponentDrag.cancel();
  schematicBendDrag.cancel();
  const gpioFrame=unoPreview?.ok?sampleUnoPreview(unoPreview,unoPreviewTimeMs):null;
- lastGpio=gpioFrame?analyzeUnoGpioPreview(electricalProject(),gpioFrame,momentary.pressed):null;
+ lastGpio=gpioFrame?analyzeUnoGpioDisplay(electricalProject(),gpioFrame,momentary.pressed):null;
  lastAnalysis=isRunning&&simulationMode==='nonlinear'?analyzeDC(electricalProject(),{pressedButtons:momentary.pressed}):null;
  const numberOfCapacitors=project.parts.filter(p=>p.kind==='capacitor').length;
  lastTransient=isRunning&&simulationMode==='rc'&&numberOfCapacitors<=1?analyzeRC(project):null;

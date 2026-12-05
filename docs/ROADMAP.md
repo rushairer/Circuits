@@ -426,3 +426,6 @@ See [Alpha.11 scope, implementation and acceptance](ALPHA11.md).
 
 - [x] Bounded ADC locals verified at `2e93407` (Quality & Pages run 47550388316 succeeded).
 - [ ] First literal Uno PWM snapshots: fixed OUTPUT D3/D5/D6/D9/D10/D11 and integer analogWrite 0–255 in setup/loop; nominal timer phase from simulation start, instantaneous GPIO/LED DC snapshot, digitalWrite cancels PWM, duty visible beside pin level. Core and wired LED regressions added; full CI pending. Millisecond cursor can alias PWM; no average LED brightness, timer register/latch behavior, ADC-driven duty or continuous playback yet.
+
+- [x] Literal PWM verified at `cfaac6a` (Quality & Pages run 47556221376: all required tests, production build and Pages succeeded).
+- [ ] PWM LED frozen-frame average: exact joint nominal timer state weights (same-timer correlations and parity-correlated mixed timers), bounded to at most 15 distinct circuit states. Use actual shared DC solver per state, reusing the instantaneous solve; show mean forward LED current separately and scale glow relative to peak normal current. Reject incomplete phase solves, flag phase overcurrent and retain instantaneous GPIO, ADC and serial semantics. Core and browser regression updated; CI pending. Not continuous PWM history, calibrated optical brightness, RC or ADC-driven duty.
