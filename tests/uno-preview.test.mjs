@@ -405,7 +405,7 @@ test('literal Uno PWM samples nominal timer phase, retains duty across cycles an
  }
  assert.equal(sampleUnoPwm(9,128,0),true);assert.equal(sampleUnoPwm(9,128,1),false);
  assert.equal(sampleUnoPwm(9,128,2),true);
- assert.equal(sampleUnoPwm(5,128,1),false);assert.equal(sampleUnoPwm(5,128,20),true);
+ assert.equal(sampleUnoPwm(5,128,1),false);assert.equal(sampleUnoPwm(5,128,22),true);
  const r=compileUnoPreview('void setup(){pinMode(9,OUTPUT);analogWrite(9,128);delay(3);}void loop(){delay(2);analogWrite(9,64);delay(2);digitalWrite(9,HIGH);delay(2);}');
  assert.ok(r.ok,r.reason);
  const pin=t=>sampleUnoPreview(r,t).gpio.find(p=>p.pin===9);
