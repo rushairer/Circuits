@@ -709,12 +709,23 @@ test('virtual Serial escapes HTML and never executes unsupported expressions',as
  await page.locator('[data-action="uno-preview-run"]').click();
  await expect(page.locator('#uno-serial-lines')).toContainText('<img src=x onerror=alert(1)>');
  await expect(page.locator('#uno-serial-lines img')).toHaveCount(0);
- await page.locator('#code').fill(
-   'void setup(){Serial.begin(9600);}void loop(){Serial.println(analogRead(A0));delay(1000);}'
- );
+ // A0 is unwired in the serial example: preserve the diagnostic, not a fabricated zero.
+ const sketch=(expression:string)=>'void setup(){Serial.begin(9600);}void loop(){Serial.println('+expression+');delay(1000);}';
+ await page.locator('#code').fill(sketch('analogRead(A0)'));
  await expect(page.locator('#uno-serial-monitor')).toHaveCount(0);
  await page.locator('[data-action="uno-preview-run"]').click();
- await expect(page.locator('#uno-preview')).toContainText('不支持');
+ await expect(page.locator('#uno-serial-lines')).toContainText('[UNWIRED]');
+ await expect(page.locator('#uno-serial-lines img')).toHaveCount(0);
+ for(const expression of ['analogRead(A0)+1','window.alert(1)']){
+   await page.locator('#code').fill(sketch(expression));
+   await expect(page.locator('#uno-serial-monitor')).toHaveCount(0);
+   await page.locator('[data-action="uno-preview-run"]').click();
+   await expect(page.locator('#uno-preview')).toContainText('串口读取仅支持');
+   await expect(page.locator('#uno-serial-monitor')).toHaveCount(0);
+ }
+ await page.locator('#code').fill(sketch('analogRead(A0)'));
+ await page.locator('[data-action="uno-preview-run"]').click();
+ await expect(page.locator('#uno-serial-lines')).toContainText('[UNWIRED]');
 });
 
 test('static Arduino for loop previews D13 and serial while retaining project JSON',async({page})=>{
