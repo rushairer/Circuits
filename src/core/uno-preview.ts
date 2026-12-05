@@ -6,8 +6,9 @@ import { parseUnoInputBranch, stableUnoInput } from './uno-conditional.js';
  * Static grammar only: fixed setup OUTPUT/INPUT/INPUT_PULLUP pinMode, output digitalWrite, delay, bounded literal
  * Serial.begin/print/println, loop-only serial digitalRead/analogRead and simple static for loops.
  * Loop-local int ADC captures and optional constant integer division for serial output.
+ * A single independent ADC-to-PWM mapping can be resolved from both output states.
  * No eval, general variable expressions, user I/O, timers, dynamic imports, general control flow,
- * except a single fixed input branch proven stable under either output state; literal PWM snapshots only; no ADC timing or external libraries.
+ * except a single fixed input branch proven stable under either output state; literal PWM or one independent ADC-to-PWM mapping; no ADC timing or external libraries.
  */
 export interface UnoLevelEvent {offsetMs:number;high:boolean;pwmDuty?:number}
 export interface UnoPinTimeline {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configuredAtMs:number;initialHigh:boolean;setupEvents:UnoLevelEvent[];events:UnoLevelEvent[]}
@@ -19,7 +20,8 @@ export type UnoPreviewResult =
     setupDurationMs:number;setupEvents:readonly UnoLevelEvent[];
     d13ConfiguredAtMs:number|null;serialStartedAtMs:number|null;
     setupSerial:readonly UnoSerialEvent[];loopSerial:readonly UnoSerialEvent[];
-    statementCount:number;inputBranch?:{inputPin:number;outputPin:number;inputHigh:boolean}}
+    statementCount:number;inputBranch?:{inputPin:number;outputPin:number;inputHigh:boolean};
+    adcPwm?:{inputPin:number;outputPin:number;captureOffsetMs:number;adc:number;duty:number}}
  | {ok:false;reason:string};
 export interface UnoPreviewFrame {elapsedMs:number;phaseMs:number;cycle:number;high:boolean;stage:'setup'|'loop';d13Configured:boolean;gpio:readonly UnoPinFrame[]}
 export interface UnoSerialLine {timeMs:number;text:string}
@@ -170,7 +172,8 @@ function extractBodies(text:string):Map<'setup'|'loop',string>|null {
 }
 
 export type UnoInputResolver=(frame:UnoPreviewFrame,pin:number)=>'HIGH'|'LOW'|null;
-export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):UnoPreviewResult {
+export type UnoAdcResolver=(frame:UnoPreviewFrame,pin:number)=>number|null;
+export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver,resolveAdc?:UnoAdcResolver):UnoPreviewResult {
  if(typeof source!=='string'||source.length>MAX_SOURCE_BYTES)
    return fail('代码长度超过教学预览上限（12000 字符）');
  const stripped=stripComments(source);
@@ -301,6 +304,7 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
  let offset=0;
  let lastReadOffset=-1;
  const usedLocals=new Set<string>();
+ let adcPwm:{pin:number;outputPin:number;offsetMs:number;divisor:number;event:UnoLevelEvent}|undefined;
  for(const item of loop.items){
    const args=pinArgs(item.args),pin=pinNumber(args[0]);
    const output=pin===null?undefined:pins.get(pin);
@@ -314,6 +318,15 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
      if(lastReadOffset===offset)return fail('digitalRead / analogRead 之后同一毫秒不能再写 GPIO；请先写后读或插入正数 delay');
      const duty=pwmValue(args[1])!;
      output.events.push({offsetMs:offset,high:duty===255,pwmDuty:duty});
+   }else if(item.name==='analogWrite'&&args.length===2&&output&&output.mode===undefined&&isUnoPwmPin(pin)){
+     const local=localRead(args[1]);
+     // All possible ADC values must fit in 8 bits. This is a single mapping,
+     // not a general stateful program or arbitrary expression evaluator.
+     if(!local||local.divisor<4||adcPwm)return fail('ADC PWM 仅支持单次 analogWrite(PWM引脚, ADC局部变量 / 4或更大正整数)');
+     usedLocals.add(args[1].match(/^[A-Za-z_]\w*/)![0]);
+     const event:UnoLevelEvent={offsetMs:offset,high:false,pwmDuty:0};
+     output.events.push(event);
+     adcPwm={pin:local.pin,outputPin:pin,offsetMs:local.offsetMs,divisor:local.divisor,event};
    }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
      const delay=Number(args[0]);
      if(delay>MAX_DELAY_MS)return fail('单次 delay 不能超过 60000ms');
@@ -344,7 +357,7 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
      }
    }else return fail('loop 仅支持已配置 OUTPUT 引脚的 digitalWrite / 固定 PWM 引脚 analogWrite(0–255)、整数 delay 和已初始化串口的字面量或 digitalRead / analogRead print/println');
  }
- if([...locals.keys()].some(name=>!usedLocals.has(name)))return fail('ADC 局部变量必须用于串口输出；暂不支持其他用途');
+ if([...locals.keys()].some(name=>!usedLocals.has(name)))return fail('ADC 局部变量必须用于串口输出或受限 PWM 映射');
  if(conditional&&[...pins.values()].some(p=>p.setupEvents.some(e=>e.pwmDuty!==undefined)))
    return fail('固定输入分支暂不支持与 PWM 混用');
  if(offset<1)return fail('loop 需要正数 delay 才能构成有界循环');
@@ -365,6 +378,27 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
    setupDurationMs,setupEvents:d13?.setupEvents??[],d13ConfiguredAtMs:d13?.configuredAtMs??null,serialStartedAtMs,
    statementCount
  };
+ if(adcPwm){
+   const mapping=adcPwm;
+   // Freeze only a stateless, one-output sketch with one capture and one
+   // write. The sampled ADC must agree with the output forced both ways,
+   // including at the first iteration when the output is initially LOW.
+   const outputs=gpio.filter(p=>p.mode===undefined);
+   if(outputs.length!==1||outputs[0].pin!==mapping.outputPin||outputs[0].setupEvents.length||
+      outputs[0].events.length!==1||locals.size!==1||
+      loopSerial.some(e=>e.readPin!==undefined||(e.analogPin!==undefined&&e.analogCaptureMs===undefined)))
+     return fail('ADC PWM 暂仅支持一个 OUTPUT、一个 ADC 局部变量和一次 PWM 写入；不可混用其他 GPIO 写入或直接串口读引脚');
+   if(!resolveAdc)return fail('ADC PWM 需要实际电路求解，请在工作台运行预览');
+   const capture=sampleUnoPreview(result,setupDurationMs+mapping.offsetMs)!;
+   const read=(high:boolean)=>resolveAdc({...capture,gpio:capture.gpio.map(p=>
+     p.pin===mapping.outputPin?{pin:p.pin,configured:p.configured,high}:p)},mapping.pin);
+   const low=read(false),high=read(true);
+   if(low===null||!Number.isInteger(low)||low<0||low>1023||low!==high)
+     return fail('ADC PWM 无法确定：输入未接线、浮置、求解失败或受输出反馈影响');
+   const duty=Math.trunc(low/mapping.divisor);
+   mapping.event.pwmDuty=duty;mapping.event.high=duty===255;
+   result.adcPwm={inputPin:mapping.pin,outputPin:mapping.outputPin,captureOffsetMs:mapping.offsetMs,adc:low,duty};
+ }
  if(conditional){
    const inputPin=pinNumber(conditional.input),outputPin=pinNumber(conditional.elsePin);
    if(inputPin===null||pins.get(inputPin)?.mode===undefined||outputPin===null||

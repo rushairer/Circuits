@@ -397,7 +397,8 @@ function unoPreviewMarkup():string {
     const level=unoBoardLevel(frame.gpio,p.pin);
     return '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+level+'">'+(p.pwmDuty===undefined?UNO_BOARD_LEVEL_TEXT[level]:'PWM '+p.pwmDuty+'/255 · '+UNO_BOARD_LEVEL_TEXT[level])+'</b></span>';
    }).join('')+'</div><small>全部数字 GPIO 可接线并联合求解受支持的直流负载；未配置 / INPUT 的接线引脚为理想高阻态；接线 INPUT / INPUT_PULLUP 显示端子电压的保守逻辑判定；未配置引脚不推断输入。板卡小灯：灰色未配置、蓝色 INPUT、浅绿色 INPUT_PULLUP、深色 LOW、黄色 HIGH。</small>':'')+
-   (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；切换开关自动重新求解，其他电气编辑结束预览。</small>':'')+unoSwitchControls()+unoButtonControls()+
+   (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；切换开关自动重新求解，其他电气编辑结束预览。</small>':'')+
+   (unoPreview.adcPwm?'<small id="uno-adc-pwm">ADC → PWM：'+UNO_DIGITAL_PINS[unoPreview.adcPwm.inputPin].label+' · '+unoPreview.adcPwm.adc+' → '+UNO_DIGITAL_PINS[unoPreview.adcPwm.outputPin].label+' · '+unoPreview.adcPwm.duty+'/255；当前接线的独立输入快照，非历史采样。</small>':'')+unoSwitchControls()+unoButtonControls()+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
    '<input type="range" id="uno-time" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'" aria-label="Arduino 时序预览时间光标"/>'+
    '<label for="uno-time-exact">精确时间（毫秒）</label>'+
@@ -2116,7 +2117,7 @@ function handleClick(e:CanvasClick){
    const boards=project.parts.filter(p=>p.kind==='arduino').length;
    unoPreview=boards===1?compileUnoCircuitPreview(project):
      {ok:false,reason:'当前仅支持一块 Arduino Uno 的时序预览；请先保留恰好一块板卡'};
-   unoSwitchPreviewActive=Boolean(unoPreview.ok&&unoPreview.inputBranch);
+   unoSwitchPreviewActive=Boolean(unoPreview.ok&&(unoPreview.inputBranch||unoPreview.adcPwm));
    unoPreviewTimeMs=0;render();break;
  }
  case 'uno-preview-stop':resetUnoPreview();render();break;

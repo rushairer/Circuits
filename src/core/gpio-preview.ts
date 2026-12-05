@@ -143,6 +143,10 @@ export function compileUnoCircuitPreview(project:Project,pressedButtons?:Readonl
   const analysis=analyzeUnoGpioPreview(project,frame,pressedButtons);
   const level=analysis?.ok?analysis.inputLevels?.[pin]:undefined;
   return level==='HIGH'||level==='LOW'?level:null;
+ },(frame,pin)=>{
+  const analysis=analyzeUnoGpioPreview(project,frame,pressedButtons);
+  const adc=analysis?.ok?analysis.adc?.[pin]:undefined;
+  return typeof adc==='number'?adc:null;
  });
 }
 

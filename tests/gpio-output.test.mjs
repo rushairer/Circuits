@@ -530,3 +530,26 @@ test('PWM average refuses a phase-specific hard short and preserves same-timer c
  a=analyzeUnoGpioDisplay(p,sampleUnoPreview(r,0));assert.ok(a.ok,a.reason);
  assert.equal(a.pwmAverage?.ok,false);assert.match(a.pwmAverage.reason,/相位/);assert.equal(unoGpioGlowOpacity(a,'l1'),'0');
 });
+
+test('ADC-controlled PWM uses solved potentiometer input, averaged LED current and immutable project',async()=>{
+ const {compileUnoCircuitPreview,analyzeUnoGpioDisplay,unoGpioGlowOpacity,refreshUnoSwitchPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p=project();branch(p,'d9','1',330);
+ p.parts.push({...part('pot','potentiometer',10000),wiperPercent:50});
+ connect(p,'uno','v5','pot','a');connect(p,'pot','b','uno','gnd');connect(p,'pot','wiper','uno','a0');
+ p.code='void setup(){pinMode(9,OUTPUT);Serial.begin(9600);}void loop(){int value=analogRead(A0);analogWrite(9,value/4);Serial.println(value);delay(10);}';
+ const before=structuredClone(p),glows=[];
+ for(const position of [100,50,0]){
+  const runtime={...p,parts:p.parts.map(x=>x.id==='pot'?{...x,wiperPercent:position}:x)};
+  const {preview:r,timeMs}=refreshUnoSwitchPreview(runtime,37);
+  assert.ok(r.ok,r.reason);assert.equal(timeMs,37);
+  assert.equal(r.adcPwm.duty,Math.trunc(r.adcPwm.adc/4));
+  const a=analyzeUnoGpioDisplay(runtime,sampleUnoPreview(r,37));assert.ok(a?.ok,a?.reason);
+  assert.ok(a.pwmAverage?.ok);glows.push(Number(unoGpioGlowOpacity(a,'l1')));
+ }
+ assert.equal(glows[0],0);assert.ok(glows[1]>0&&glows[1]<glows[2]);assert.equal(glows[2],.28);
+ assert.deepEqual(p,before);
+ const feedback={...p,wires:p.wires.filter(w=>w.from.componentId!=='pot'&&w.to.componentId!=='pot')};
+ connect(feedback,'uno','d9','uno','a0');
+ assert.equal(compileUnoCircuitPreview(feedback).ok,false);
+});

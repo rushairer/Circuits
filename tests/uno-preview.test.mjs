@@ -425,3 +425,30 @@ test('literal PWM rejects non PWM pins, missing OUTPUT, out-of-range or dynamic 
  assert.ok(r.ok,r.reason);assert.equal(sampleUnoPreview(r,0).gpio.find(p=>p.pin===9).high,false);
  assert.equal(sampleUnoPreview(r,10).gpio.find(p=>p.pin===9).high,true);
 });
+
+test('independent ADC local controls bounded PWM with capture timing and no arbitrary execution',async()=>{
+ const {stepUnoTimeline}=await import('../.test-dist/core/uno-timeline.js');
+ const sketch='void setup(){pinMode(9,OUTPUT);Serial.begin(9600);delay(5);}void loop(){delay(2);int value=analogRead(A0);delay(3);analogWrite(9,value/4);Serial.println(value);delay(5);}';
+ assert.equal(compileUnoPreview(sketch).ok,false);
+ for(const adc of [0,1,3,4,511,512,1023]){
+  const calls=[];
+  const r=compileUnoPreview(sketch,undefined,(f,pin)=>{calls.push([f.elapsedMs,pin,f.gpio.find(p=>p.pin===9).high]);return adc;});
+  assert.ok(r.ok,r.reason);assert.deepEqual(calls,[[7,14,false],[7,14,true]]);
+  assert.equal(r.adcPwm.duty,Math.trunc(adc/4));
+  assert.equal(sampleUnoPreview(r,9).gpio.find(p=>p.pin===9).pwmDuty,undefined);
+  assert.equal(sampleUnoPreview(r,10).gpio.find(p=>p.pin===9).pwmDuty,Math.trunc(adc/4));
+  assert.equal(sampleUnoPreview(r,15).gpio.find(p=>p.pin===9).pwmDuty,Math.trunc(adc/4));
+  assert.equal(stepUnoTimeline(r,5,1),7);
+  assert.equal(sampleUnoSerial(r,10,undefined,()=>String(adc)).lines[0].text,String(adc));
+ }
+ for(const resolver of [()=>null,()=>NaN,()=>1024,()=>-1,()=>1.5,f=>f.gpio.find(p=>p.pin===9).high?1023:0])
+  assert.equal(compileUnoPreview(sketch,undefined,resolver).ok,false);
+ for(const invalid of [sketch.replace('value/4','value/3'),sketch.replace('value/4','value+4'),
+  sketch.replace('delay(5);}', 'digitalWrite(9,LOW);delay(5);}'),
+  sketch.replace('pinMode(9,OUTPUT);','pinMode(9,OUTPUT);pinMode(6,OUTPUT);'),
+  sketch.replace('Serial.println(value);','Serial.println(analogRead(A0));')])
+  assert.equal(compileUnoPreview(invalid,undefined,()=>511).ok,false,invalid);
+ const same='void setup(){pinMode(9,OUTPUT);}void loop(){int value=analogRead(A0);analogWrite(9,value/4);delay(10);}';
+ const r=compileUnoPreview(same,undefined,()=>1023);assert.ok(r.ok,r.reason);
+ assert.equal(sampleUnoPreview(r,0).gpio.find(p=>p.pin===9).pwmDuty,255);
+});
