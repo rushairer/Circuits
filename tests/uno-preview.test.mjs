@@ -394,3 +394,34 @@ test('ADC locals reject forward references, shadowing, mutation, unsafe arithmet
  ])assert.equal(compileUnoPreview(setup+body+'delay(10);}').ok,false,body);
  assert.equal(compileUnoPreview('void setup(){Serial.begin(9600);'+declaration+'}void loop(){delay(10);}').ok,false);
 });
+
+test('literal Uno PWM samples nominal timer phase, retains duty across cycles and digitalWrite cancels it',async()=>{
+ const {sampleUnoPwm,isUnoPwmPin}=await import('../.test-dist/core/uno-pwm.js');
+ assert.deepEqual(Array.from({length:20},(_,i)=>i).filter(isUnoPwmPin),[3,5,6,9,10,11]);
+ for(const pin of [3,5,6,9,10,11]){
+  for(const t of [0,1,2,3,100,3600000]){
+   assert.equal(sampleUnoPwm(pin,0,t),false);assert.equal(sampleUnoPwm(pin,255,t),true);
+  }
+ }
+ assert.equal(sampleUnoPwm(9,128,0),true);assert.equal(sampleUnoPwm(9,128,1),false);
+ assert.equal(sampleUnoPwm(9,128,2),true);
+ assert.equal(sampleUnoPwm(5,128,1),false);assert.equal(sampleUnoPwm(5,128,20),true);
+ const r=compileUnoPreview('void setup(){pinMode(9,OUTPUT);analogWrite(9,128);delay(3);}void loop(){delay(2);analogWrite(9,64);delay(2);digitalWrite(9,HIGH);delay(2);}');
+ assert.ok(r.ok,r.reason);
+ const pin=t=>sampleUnoPreview(r,t).gpio.find(p=>p.pin===9);
+ assert.deepEqual(pin(1),{pin:9,configured:true,high:false,pwmDuty:128});
+ assert.equal(pin(3).pwmDuty,128);assert.equal(pin(5).pwmDuty,64);
+ assert.deepEqual(pin(7),{pin:9,configured:true,high:true});
+ assert.equal(pin(9).pwmDuty,undefined);assert.equal(pin(11).pwmDuty,64);
+ const {stepUnoTimeline}=await import('../.test-dist/core/uno-timeline.js');
+ assert.equal(stepUnoTimeline(r,3,1),5);
+});
+test('literal PWM rejects non PWM pins, missing OUTPUT, out-of-range or dynamic duty and ambiguous reads',()=>{
+ const setup='void setup(){pinMode(9,OUTPUT);pinMode(8,OUTPUT);pinMode(5,INPUT);Serial.begin(9600);}void loop(){';
+ for(const body of ['analogWrite(8,128);','analogWrite(5,128);','analogWrite(6,128);','analogWrite(9,-1);','analogWrite(9,256);','analogWrite(9,1.5);','analogWrite(9,analogRead(A0));','Serial.println(analogRead(A0));analogWrite(9,128);'])
+  assert.equal(compileUnoPreview(setup+body+'delay(10);}').ok,false,body);
+ assert.equal(compileUnoPreview(setup+'delay(10);analogWrite(9,128);}').ok,false);
+ const r=compileUnoPreview(setup+'analogWrite(9,0);delay(10);analogWrite(9,255);delay(10);}');
+ assert.ok(r.ok,r.reason);assert.equal(sampleUnoPreview(r,0).gpio.find(p=>p.pin===9).high,false);
+ assert.equal(sampleUnoPreview(r,10).gpio.find(p=>p.pin===9).high,true);
+});

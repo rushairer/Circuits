@@ -461,3 +461,20 @@ test('ADC local retains actual wired input at capture rather than later serial o
  assert.deepEqual(sampleUnoSerialWithInputs(p,r,15).lines.map(l=>l.text),['255','0','255','0']);
  assert.deepEqual(p,before);
 });
+
+test('literal PWM phase drives actual wired LED through joint DC solver without changing the project',async()=>{
+ const {compileUnoCircuitPreview,analyzeUnoGpioPreview}=await import('../.test-dist/core/gpio-preview.js');
+ const {sampleUnoPreview}=await import('../.test-dist/core/uno-preview.js');
+ const p={...blankProject(),parts:[{id:'uno',kind:'arduino',x:0,y:0,rotation:0},{id:'r',kind:'resistor',x:0,y:0,rotation:0,value:330},{id:'l',kind:'led',x:0,y:0,rotation:0}],wires:[
+ {id:'w1',from:{componentId:'uno',pinId:'d9'},to:{componentId:'r',pinId:'a'},color:'#35b65d'},
+ {id:'w2',from:{componentId:'r',pinId:'b'},to:{componentId:'l',pinId:'anode'},color:'#35b65d'},
+ {id:'w3',from:{componentId:'l',pinId:'cathode'},to:{componentId:'uno',pinId:'gnd'},color:'#35b65d'}],
+ code:'void setup(){pinMode(9,OUTPUT);}void loop(){analogWrite(9,128);delay(10);}'};
+ assert.ok(validProject(p));const saved=JSON.stringify(p);
+ const r=compileUnoCircuitPreview(p);assert.ok(r.ok,r.reason);
+ for(const [t,lit] of [[0,true],[1,false],[2,true]]){
+  const a=analyzeUnoGpioPreview(p,sampleUnoPreview(r,t));assert.ok(a?.ok,a?.reason);
+  assert.equal(a.leds.l.lit,lit);assert.equal(a.pins[9].high,lit);
+ }
+ assert.equal(JSON.stringify(p),saved);
+});

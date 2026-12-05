@@ -423,3 +423,6 @@ See [Alpha.11 scope, implementation and acceptance](ALPHA11.md).
 
 - [x] Uno ADC and rotary/serial browser integration verified at `395e1dd` (Quality & Pages run 47543906429 succeeded after updating legacy serial security expectations).
 - [ ] Bounded loop-local `int value = analogRead(A0);` captures a fixed channel at declaration time and permits serial output of that variable or integer division by a positive constant (1–32767). Each iteration reconstructs its own capture using the existing circuit solver and budget; unknown markers survive division. Timeline includes capture boundaries, rejects reassignments, shadowing, for mixing and same-time later writes. Core regressions added; full CI pending. No general expression evaluator, PWM or chronological event replay.
+
+- [x] Bounded ADC locals verified at `2e93407` (Quality & Pages run 47550388316 succeeded).
+- [ ] First literal Uno PWM snapshots: fixed OUTPUT D3/D5/D6/D9/D10/D11 and integer analogWrite 0–255 in setup/loop; nominal timer phase from simulation start, instantaneous GPIO/LED DC snapshot, digitalWrite cancels PWM, duty visible beside pin level. Core and wired LED regressions added; full CI pending. Millisecond cursor can alias PWM; no average LED brightness, timer register/latch behavior, ADC-driven duty or continuous playback yet.

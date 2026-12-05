@@ -382,7 +382,7 @@ function unoPreviewMarkup():string {
    '<span id="uno-stage">'+(frame.stage==='setup'?'setup 初始化':'loop 循环')+'</span><span>第 <b id="uno-cycle">'+(frame.stage==='setup'?'—':frame.cycle+1)+'</b> 轮</span></div>'+
    (frame.gpio.some(p=>p.pin!==13)?'<div class="uno-readouts" aria-label="其他 GPIO 模式与输出">'+frame.gpio.filter(p=>p.pin!==13).map(p=>{
     const level=unoBoardLevel(frame.gpio,p.pin);
-    return '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+level+'">'+UNO_BOARD_LEVEL_TEXT[level]+'</b></span>';
+    return '<span>'+UNO_DIGITAL_PINS[p.pin].label+' <b data-uno-gpio="'+p.pin+'" data-level="'+level+'">'+(p.pwmDuty===undefined?UNO_BOARD_LEVEL_TEXT[level]:'PWM '+p.pwmDuty+'/255 · '+UNO_BOARD_LEVEL_TEXT[level])+'</b></span>';
    }).join('')+'</div><small>全部数字 GPIO 可接线并联合求解受支持的直流负载；未配置 / INPUT 的接线引脚为理想高阻态；接线 INPUT / INPUT_PULLUP 显示端子电压的保守逻辑判定；未配置引脚不推断输入。板卡小灯：灰色未配置、蓝色 INPUT、浅绿色 INPUT_PULLUP、深色 LOW、黄色 HIGH。</small>':'')+
    (unoPreview.inputBranch?'<small id="uno-input-branch">固定接线输入分支：'+UNO_DIGITAL_PINS[unoPreview.inputBranch.inputPin].label+' · '+(unoPreview.inputBranch.inputHigh?'HIGH':'LOW')+' → '+UNO_DIGITAL_PINS[unoPreview.inputBranch.outputPin].label+'；切换开关自动重新求解，其他电气编辑结束预览。</small>':'')+unoSwitchControls()+unoButtonControls()+
    '<label for="uno-time">仿真时间（0–'+end+'ms）</label>'+
@@ -391,7 +391,7 @@ function unoPreviewMarkup():string {
    '<input type="number" id="uno-time-exact" min="0" max="'+end+'" step="1" value="'+unoPreviewTimeMs+'"/>'+
    '<button type="button" data-action="uno-time-prev">上一事件</button>'+
    '<button type="button" data-action="uno-time-next">下一事件</button>'+
-   '<small>按毫秒定位；事件按钮跳转至初始化、GPIO 写入、串口输出或循环边界。</small>'+
+   '<small>按毫秒定位；事件按钮跳转至初始化、GPIO 写入、串口输出或循环边界。PWM 为当前相位的瞬时电平和负载，不是平均电流或亮度；不逐个跳转 PWM 边沿。</small>'+
    '<small>初始化 '+unoPreview.setupDurationMs+'ms · 循环周期 '+unoPreview.periodMs+'ms · '+unoPreview.statementCount+
      ' 条受支持语句。外接电路按电气连接计算，非完整 AVR/GPIO 硬件仿真。</small>'+
    ((unoPreview.d13Configured||hasUnoExternalWiring(project))?'<section id="gpio-external-status" class="gpio-external-status" aria-label="GPIO 外接负载仿真">'+gpioSummaryMarkup()+'</section>':'')+
@@ -413,7 +413,7 @@ function refreshUnoPreview(){
  if(label){const level=unoBoardLevel(frame.gpio,13);label.textContent=UNO_BOARD_LEVEL_TEXT[level];label.dataset.level=level;}
  for(const pin of frame.gpio){
    const output=app.querySelector<HTMLElement>('[data-uno-gpio="'+pin.pin+'"]');
-   if(output){const level=unoBoardLevel(frame.gpio,pin.pin);output.textContent=UNO_BOARD_LEVEL_TEXT[level];output.dataset.level=level;}
+   if(output){const level=unoBoardLevel(frame.gpio,pin.pin);output.textContent=pin.pwmDuty===undefined?UNO_BOARD_LEVEL_TEXT[level]:'PWM '+pin.pwmDuty+'/255 · '+UNO_BOARD_LEVEL_TEXT[level];output.dataset.level=level;}
  }
  const time=app.querySelector<HTMLElement>('#uno-preview-time');
  if(time)time.textContent=frame.elapsedMs+' ms';
@@ -987,7 +987,7 @@ function side(){
  if(selectedIds.size>1&&!showCode)return '<h2>已选中 '+selectedIds.size+' 个元件</h2><div class="field"><p>拖动任意已选中元件可整体移动，所有引脚接线会自动跟随。</p><p>按住 Shift 单击添加或移除选中；在空白画布拖动可框选。</p><button data-action="rotate">分别旋转 90°</button><button data-action="delete">删除所选元件</button><button data-action="parts">取消选择</button></div>';
  const chosenWire=project.wires.find(w=>w.id===selection);
  if(chosenWire&&!showCode)return '<h2>导线属性</h2><div class="field"><p>起点：'+escape(chosenWire.from.componentId)+' / '+escape(chosenWire.from.pinId)+'</p><p>终点：'+escape(chosenWire.to.componentId)+' / '+escape(chosenWire.to.pinId)+'</p><label for="wire-color">导线颜色</label><input id="wire-color" type="color" value="'+chosenWire.color+'"/><p>折点 '+(chosenWire.bends?.length??0)+' 个。拖横线可上下平移，拖竖线可左右平移，线段两端仍接在真实引脚上；双击导线添加折点，圆形折点手柄可拖动，靠近原引脚、其他折点或网格时使用带滞回的屏幕像素吸附。</p><button data-action="wire-flip-direction" aria-label="切换已选导线的正交走线方向">↳ '+(chosenWire.routing?('走线：'+(chosenWire.routing==='horizontal'?'横向优先':'纵向优先')+' · 点击切换'):'改为直角走线 · 横向优先')+'</button><button data-action="wire-add-bend">＋ 添加折点</button><button data-action="wire-reset-bends">清除手动折点</button><p>编辑颜色和折点均不改变电气连接。交叉位置可重复点击或按住 Alt 点击切换候选导线。</p><button data-action="delete">删除导线</button><button data-action="parts">返回元件库</button></div>';
- if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序及 setup 固定 INPUT / INPUT_PULLUP 模式；全部数字 GPIO 可按真实接线联合驱动受支持的电阻与 LED 负载；5V 端子支持基础直流供电；未配置及 INPUT 引脚按理想高阻态求解；接线 INPUT_PULLUP 使用 30kΩ 教学上拉电阻；已接线的显式输入显示保守电压判定；支持 loop 中 Serial.print/println(digitalRead(固定输入引脚))，以及单个固定 if (digitalRead(pin)==HIGH/LOW) ... else ... 分支（两边写同一输出、随后固定 delay，输入必须不受输出反馈影响）；支持 loop 中 Serial.print/println(analogRead(A0–A5)) 的固定 5V、10-bit 电压采样（含默认高阻输入）；支持 loop 中 int value = analogRead(A0); 后的 Serial.print/println(value) 或 value / 正整数；在声明时刻采样（每个循环独立），不支持重赋值、通用变量、任意分支、PWM 或 ADC 采样时序。串口支持字面量输出（不可与 D0/D1 GPIO 配置并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
+ if(showCode)return '<h2>Arduino 代码 · 实验预览</h2><div class="field"><p>代码可继续编辑和导出。支持 D0–D13、A0–A5 的受限数字 OUTPUT 时序及 setup 固定 INPUT / INPUT_PULLUP 模式；全部数字 GPIO 可按真实接线联合驱动受支持的电阻与 LED 负载；5V 端子支持基础直流供电；未配置及 INPUT 引脚按理想高阻态求解；接线 INPUT_PULLUP 使用 30kΩ 教学上拉电阻；已接线的显式输入显示保守电压判定；支持 loop 中 Serial.print/println(digitalRead(固定输入引脚))，以及单个固定 if (digitalRead(pin)==HIGH/LOW) ... else ... 分支（两边写同一输出、随后固定 delay，输入必须不受输出反馈影响）；支持 loop 中 Serial.print/println(analogRead(A0–A5)) 的固定 5V、10-bit 电压采样（含默认高阻输入）；支持 loop 中 int value = analogRead(A0); 后的 Serial.print/println(value) 或 value / 正整数；在声明时刻采样（每个循环独立），支持已配置 OUTPUT 的 D3/D5/D6/D9/D10/D11 固定整数 analogWrite(pin, 0–255)，按标称定时器相位采样 HIGH/LOW（非平均亮度）；不支持 ADC 驱动 PWM、重赋值、通用变量、任意分支或 ADC 采样时序。串口支持字面量输出（不可与 D0/D1 GPIO 配置并用）及最多 16 次的静态 for 循环；不编译通用 C++ 或模拟完整 AVR。</p><textarea id="code" maxlength="300000">'+escape(project.code)+'</textarea><button data-action="uno-preview-run">▶ 解析并预览 Arduino</button><button data-action="uno-preview-stop" '+(!unoPreview?'disabled':'')+'>关闭预览</button><button data-action="download-code">下载 .ino</button>'+unoPreviewMarkup()+'<button data-action="code">返回元件库</button></div>';
  const c=project.parts.find(p=>p.id===selection);
  const ledReading=c?.kind==='led'?lastAnalysis?.leds[c.id]:null;
  const meterReading=c?.kind==='multimeter'?lastAnalysis?.meters[c.id]:null;

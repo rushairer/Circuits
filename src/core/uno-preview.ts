@@ -1,4 +1,5 @@
 import { UNO_PIN_ALIASES,isUnoDigitalPin } from './uno-pin-layout.js';
+import { isUnoPwmPin, sampleUnoPwm } from './uno-pwm.js';
 import { parseUnoInputBranch, stableUnoInput } from './uno-conditional.js';
 /**
  * Sandboxed, deterministic Arduino teaching preview (no AVR/C++ execution).
@@ -6,11 +7,11 @@ import { parseUnoInputBranch, stableUnoInput } from './uno-conditional.js';
  * Serial.begin/print/println, loop-only serial digitalRead/analogRead and simple static for loops.
  * Loop-local int ADC captures and optional constant integer division for serial output.
  * No eval, general variable expressions, user I/O, timers, dynamic imports, general control flow,
- * except a single fixed input branch proven stable under either output state; no PWM, ADC timing or external libraries.
+ * except a single fixed input branch proven stable under either output state; literal PWM snapshots only; no ADC timing or external libraries.
  */
-export interface UnoLevelEvent {offsetMs:number;high:boolean}
+export interface UnoLevelEvent {offsetMs:number;high:boolean;pwmDuty?:number}
 export interface UnoPinTimeline {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configuredAtMs:number;initialHigh:boolean;setupEvents:UnoLevelEvent[];events:UnoLevelEvent[]}
-export interface UnoPinFrame {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configured:boolean;high:boolean}
+export interface UnoPinFrame {mode?:'INPUT'|'INPUT_PULLUP';pin:number;configured:boolean;high:boolean;pwmDuty?:number}
 export interface UnoSerialEvent {offsetMs:number;text:string;newline:boolean;readPin?:number;analogPin?:number;analogCaptureMs?:number;analogDivisor?:number}
 export type UnoPreviewResult =
  | {ok:true;periodMs:number;initialHigh:boolean;events:readonly UnoLevelEvent[];
@@ -26,7 +27,7 @@ export interface UnoSerialSnapshot {
  baudRate:number;lines:readonly UnoSerialLine[];pending:string;
  truncated:boolean;emittedEvents:number
 }
-type Operation={name:'adcLocal'|'pinMode'|'digitalWrite'|'delay'|'Serial.begin'|'Serial.print'|'Serial.println';args:string};
+type Operation={name:'adcLocal'|'pinMode'|'analogWrite'|'digitalWrite'|'delay'|'Serial.begin'|'Serial.print'|'Serial.println';args:string};
 const MAX_SOURCE_BYTES=12000;
 const MAX_OPERATIONS=128;
 const MAX_REPEAT_COUNT=16;
@@ -112,7 +113,7 @@ function statements(body:string,label:string,allowRepeat=true):{items:Operation[
    if(end<0)return {items:[],reason:label+' 中有未以分号结束的语句'};
    const text=body.slice(position,end).trim();
    if(text){
-     const match=/^(pinMode|digitalWrite|delay|Serial\.begin|Serial\.print|Serial\.println)\s*\(\s*([\s\S]*?)\s*\)$/.exec(text);
+     const match=/^(pinMode|analogWrite|digitalWrite|delay|Serial\.begin|Serial\.print|Serial\.println)\s*\(\s*([\s\S]*?)\s*\)$/.exec(text);
      if(match)items.push({name:match[1] as Operation['name'],args:match[2].trim()});
      else if(allowRepeat&&/^int\s+[A-Za-z_]\w*\s*=\s*analogRead\s*\(\s*(?:[A-Za-z_]\w*|\d{1,2})\s*\)$/.test(text))
        items.push({name:'adcLocal',args:text});
@@ -223,6 +224,7 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
    return isUnoDigitalPin(n)?n:null;
  };
  const pinArgs=(args:string)=>args.split(',').map(s=>s.trim());
+ const pwmValue=(value:string):number|null=>/^(?:0|[1-9]\d{0,2})$/.test(value)&&Number(value)<=255?Number(value):null;
  const readPin=(args:string):number|null=>{
    const match=/^digitalRead\s*\(\s*([A-Za-z_]\w*|\d{1,2})\s*\)$/.exec(args);
    return match?pinNumber(match[1]):null;
@@ -277,6 +279,9 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
    else if(item.name==='digitalWrite'&&args.length===2&&output&&output.mode===undefined&&
      (args[1]==='HIGH'||args[1]==='LOW')){
      output.initialHigh=args[1]==='HIGH';output.setupEvents.push({offsetMs:setupDurationMs,high:output.initialHigh});
+   }else if(item.name==='analogWrite'&&args.length===2&&output&&output.mode===undefined&&isUnoPwmPin(pin)&&pwmValue(args[1])!==null){
+     const duty=pwmValue(args[1])!;
+     output.initialHigh=duty===255;output.setupEvents.push({offsetMs:setupDurationMs,high:duty===255,pwmDuty:duty});
    }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
      const delay=Number(args[0]);
      if(delay>MAX_DELAY_MS)return fail('单次 delay 不能超过 60000ms');
@@ -289,7 +294,7 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
    }
    else if((item.name==='Serial.print'||item.name==='Serial.println')&&
      serialBaud!==null&&serialLiteral(item.args)!==null){}
-   else return fail('setup 仅支持 Uno 数字引脚的固定 OUTPUT/INPUT/INPUT_PULLUP 模式、输出 digitalWrite、整数 delay、Serial.begin 和字面量 Serial.print/println');
+   else return fail('setup 仅支持 Uno 数字引脚的固定 OUTPUT/INPUT/INPUT_PULLUP 模式、输出 digitalWrite / 固定 PWM 引脚 analogWrite(0–255)、整数 delay、Serial.begin 和字面量 Serial.print/println');
  }
  if(!pins.size&&serialBaud===null)return fail('setup 必须配置数字引脚 OUTPUT/INPUT/INPUT_PULLUP，或先执行 Serial.begin');
  if(serialBaud!==null&&(pins.has(0)||pins.has(1)))return fail('串口预览与 D0/D1 GPIO 配置不能同时使用');
@@ -305,6 +310,10 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
      // reads before later writes rather than returning a future pin state.
      if(lastReadOffset===offset)return fail('digitalRead / analogRead 之后同一毫秒不能再写 GPIO；请先写后读或插入正数 delay');
      output.events.push({offsetMs:offset,high:args[1]==='HIGH'});
+   }else if(item.name==='analogWrite'&&args.length===2&&output&&output.mode===undefined&&isUnoPwmPin(pin)&&pwmValue(args[1])!==null){
+     if(lastReadOffset===offset)return fail('digitalRead / analogRead 之后同一毫秒不能再写 GPIO；请先写后读或插入正数 delay');
+     const duty=pwmValue(args[1])!;
+     output.events.push({offsetMs:offset,high:duty===255,pwmDuty:duty});
    }else if(item.name==='delay'&&args.length===1&&/^\d{1,5}$/.test(args[0])){
      const delay=Number(args[0]);
      if(delay>MAX_DELAY_MS)return fail('单次 delay 不能超过 60000ms');
@@ -333,11 +342,13 @@ export function compileUnoPreview(source:string,resolveInput?:UnoInputResolver):
        }else if(input===null||pins.get(input)?.mode===undefined)return fail('串口读取仅支持已配置 INPUT / INPUT_PULLUP 的 digitalRead，或固定 A0–A5 的 analogRead / 已声明的 ADC 局部变量（可除以正整数）');
        lastReadOffset=offset;
      }
-   }else return fail('loop 仅支持已配置 OUTPUT 引脚的 digitalWrite、整数 delay 和已初始化串口的字面量或 digitalRead / analogRead print/println');
+   }else return fail('loop 仅支持已配置 OUTPUT 引脚的 digitalWrite / 固定 PWM 引脚 analogWrite(0–255)、整数 delay 和已初始化串口的字面量或 digitalRead / analogRead print/println');
  }
  if([...locals.keys()].some(name=>!usedLocals.has(name)))return fail('ADC 局部变量必须用于串口输出；暂不支持其他用途');
+ if(conditional&&[...pins.values()].some(p=>p.setupEvents.some(e=>e.pwmDuty!==undefined)))
+   return fail('固定输入分支暂不支持与 PWM 混用');
  if(offset<1)return fail('loop 需要正数 delay 才能构成有界循环');
- if([...pins.values()].some(p=>p.events.some(e=>e.offsetMs>=offset)))return fail('最后一次 digitalWrite 后应有正数 delay，以定义周期终点');
+ if([...pins.values()].some(p=>p.events.some(e=>e.offsetMs>=offset)))return fail('最后一次 digitalWrite / analogWrite 后应有正数 delay，以定义周期终点');
  const setupSerial=printEvents(setup.items),loopSerial=printEvents(loop.items,true);
  if(!setupSerial||!loopSerial)return fail('串口每段最多输出 48 次，单条字面量最多 120 字符');
  if(loopSerial.some(e=>e.offsetMs>=offset))
@@ -381,12 +392,15 @@ export function sampleUnoPreview(result:UnoPreviewResult,elapsedMs:number):UnoPr
  const cycle=initializing?-1:Math.floor(loopMs/result.periodMs),phaseMs=initializing?ms:loopMs%result.periodMs;
  const gpio=result.gpio.map(pin=>{
    const configured=ms>=pin.configuredAtMs;
-   let high=initializing?false:cycle===0?pin.initialHigh:(pin.events.at(-1)?.high??pin.initialHigh);
+   const initial=initializing?undefined:cycle===0?pin.setupEvents.at(-1):pin.events.at(-1)??pin.setupEvents.at(-1);
+   let high=initial?.high??(initializing?false:pin.initialHigh),pwmDuty=initial?.pwmDuty;
    for(const event of initializing?pin.setupEvents:pin.events){
      if(event.offsetMs>phaseMs)break;
-     high=event.high;
+     high=event.high;pwmDuty=event.pwmDuty;
    }
-   return {pin:pin.pin,configured,high:configured&&high,...(configured&&pin.mode!==undefined?{mode:pin.mode}:{})};
+   if(pwmDuty!==undefined)high=sampleUnoPwm(pin.pin,pwmDuty,ms);
+   return {pin:pin.pin,configured,high:configured&&high,...(configured&&pin.mode!==undefined?{mode:pin.mode}:{}),
+     ...(configured&&pwmDuty!==undefined?{pwmDuty}:{})};
  });
  const d13=gpio.find(p=>p.pin===13&&p.mode===undefined);
  return {elapsedMs:ms,phaseMs,cycle,high:d13?.high??false,stage:initializing?'setup':'loop',d13Configured:d13?.configured??false,gpio};
