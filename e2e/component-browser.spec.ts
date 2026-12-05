@@ -50,7 +50,7 @@ test('Starter categories reuse real separate-workspace examples, not current-pro
  await expect(page.locator('.example-card')).toHaveCount(1);
  await expect(page.locator('.example-card[data-load-example="rc-charge"]')).toBeVisible();
  await page.locator('#component-category').selectOption('starters-arduino');
- await expect(page.locator('.example-card')).toHaveCount(3);
+ await expect(page.locator('.example-card')).toHaveCount(4);
  await expect(page.locator('.example-card[data-load-example="gpio-d13-led"]')).toBeVisible();
  await page.locator('.example-card[data-load-example="gpio-d13-led"]').click();
  const opened=await saved(page);
@@ -92,4 +92,34 @@ test('component-browser invalid persisted category defaults safely; native selec
  await page.locator('#search').fill('Serial');
  await expect(page.locator('.example-card')).toHaveCount(1);
  await expect(page.locator('.example-card[data-load-example="uno-serial"]')).toBeVisible();
+});
+
+test('ADC PWM starter opens its wired code project and preserves the previous workspace',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');
+ const before=await saved(page);
+ await page.locator('#component-category').selectOption('starters-arduino');
+ await page.locator('#search').fill('PWM');
+ await expect(page.locator('.example-card')).toHaveCount(1);
+ await page.locator('[data-load-example="uno-pot-pwm"]').click();
+ const starter=await saved(page);
+ expect(starter.parts).toHaveLength(4);expect(starter.wires).toHaveLength(6);
+ await expect(page.locator('#code')).toHaveValue(/analogWrite\(9, value \/ 4\)/);
+ await expect(page.locator('button.project-switcher')).toContainText('(2)');
+ await expect(page.locator('[data-pot-knob="pot"]')).toHaveCount(0);
+ await page.locator('[data-action="uno-preview-run"]').click();
+ const knob=page.locator('[data-pot-knob="pot"]'),glow=page.locator('[data-gpio-glow="l1"]');
+ const pin=page.locator('[data-uno-gpio="9"]');
+ await expect(pin).toContainText('PWM 127/255');
+ const middle=Number(await glow.getAttribute('opacity'));
+ expect(middle).toBeGreaterThan(0);expect(middle).toBeLessThan(.28);
+ await knob.focus();await page.keyboard.press('Home');
+ await expect(pin).toContainText('PWM 255/255');await expect(glow).toHaveAttribute('opacity','0.28');
+ await page.keyboard.press('End');
+ await expect(pin).toContainText('PWM 0/255');await expect(glow).toHaveAttribute('opacity','0');
+ await page.locator('[data-action="uno-preview-stop"]').click();
+ expect(await saved(page)).toEqual(starter);
+ await page.locator('button[data-action="projects"]').first().click();
+ await page.locator('.project-open').filter({hasText:'我的第一个电路'}).click();
+ expect(await saved(page)).toEqual(before);
 });

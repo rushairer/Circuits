@@ -9,6 +9,7 @@ export const exampleCatalog=[
  {id:'voltmeter',title:'9V 万用表测量',description:'将理想直流电压表的正负表笔接到电池两端'},
  {id:'gpio-d13-led',title:'Arduino D13 外接 LED 闪烁',description:'Uno D13 → 330Ω 限流电阻 → LED → GND；打开代码预览控制外接 LED'},
  {id:'uno-serial',title:'Arduino 虚拟串口日志',description:'静态预览 Serial.begin / print / println 的输出，按时间光标查看消息'},
+ {id:'uno-pot-pwm',title:'Arduino 电位器调节 LED 亮度',description:'10kΩ 电位器接 A0，D9 PWM 经 330Ω 驱动 LED；预览时旋转旋钮观察亮度'},
  {id:'uno-for-pulse',title:'Arduino D13 有界循环脉冲',description:'固定 3 次 for 循环预览 D13 脉冲与串口输出'},
  {id:'dc-ammeter',title:'LED 串联电流表',description:'把 0.1Ω 虚拟电流表串入 LED 电路，读取正向电流'},
  {id:'rc-charge',title:'RC 电容充电',description:'9V 电池 + 1kΩ 电阻 + 100µF 电容，时间常数 0.1 秒'},
@@ -32,6 +33,26 @@ export function createExample(id:string):Project|null {
 }
 function createRawExample(id:string):Project|null {
  if(!exampleCatalog.some(e=>e.id===id))return null;
+ if(id==='uno-pot-pwm'){
+   const p=blankProject();p.name='Arduino A0 → D9 · 电位器调光';
+   p.parts=[
+     {id:'a1',kind:'arduino',x:100,y:200,rotation:0},
+     {id:'pot',kind:'potentiometer',x:400,y:100,rotation:0,value:10000,wiperPercent:50},
+     {id:'r1',kind:'resistor',x:400,y:370,rotation:0,value:330},
+     {id:'l1',kind:'led',x:650,y:370,rotation:0}
+   ];
+   p.wires=[
+     lead('w1','a1','v5','pot','a','#e45454'),
+     lead('w2','pot','b','a1','gnd','#354553'),
+     lead('w3','pot','wiper','a1','a0','#35b65d'),
+     lead('w4','a1','d9','r1','a','#35b65d'),
+     lead('w5','r1','b','l1','anode','#35b65d'),
+     lead('w6','l1','cathode','a1','gnd','#354553')
+   ];
+   p.code='void setup() {\n  pinMode(9, OUTPUT);\n  Serial.begin(9600);\n}\n'+
+     'void loop() {\n  int value = analogRead(A0);\n  analogWrite(9, value / 4);\n  Serial.println(value);\n  delay(10);\n}';
+   return p;
+ }
  if(id==='uno-for-pulse'){
    const p=blankProject();p.name='Arduino D13 · 有界 for 循环脉冲';
    p.parts=[{id:'a1',kind:'arduino',x:300,y:220,rotation:0}];

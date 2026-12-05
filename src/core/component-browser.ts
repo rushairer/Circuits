@@ -58,7 +58,7 @@ export function matchingComponents(category:ComponentCategory,query:string):Kind
 }
 
 const ARDUINO_STARTER_IDS=new Set([
- 'gpio-d13-led','uno-serial','uno-for-pulse'
+ 'gpio-d13-led','uno-serial','uno-pot-pwm','uno-for-pulse'
 ]);
 
 /** Project examples are our supported educational Starters, not Autodesk's. */

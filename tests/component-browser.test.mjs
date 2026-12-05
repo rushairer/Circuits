@@ -41,8 +41,10 @@ test('starter category filters real validated fixture IDs, not fabricated exampl
  const union=[...basic,...arduino];
  assert.equal(union.length,exampleCatalog.length);
  assert.equal(new Set(union.map(v=>v.id)).size,exampleCatalog.length);
- assert.deepEqual(arduino.map(x=>x.id),['gpio-d13-led','uno-serial','uno-for-pulse']);
+ assert.deepEqual(arduino.map(x=>x.id),['gpio-d13-led','uno-serial','uno-pot-pwm','uno-for-pulse']);
  assert.ok(basic.some(x=>x.id==='basic'));
+ assert.deepEqual(matchingStarters('starters-arduino','PWM').map(x=>x.id),['uno-pot-pwm']);
+ assert.deepEqual(matchingStarters('starters-basic','PWM'),[]);
  assert.ok(basic.some(x=>x.id==='rc-charge'));
  assert.deepEqual(matchingStarters('starters-arduino','  SERIAL  ').map(x=>x.id),['uno-serial']);
  assert.deepEqual(matchingStarters('starters-basic','9V').map(x=>x.id).includes('voltmeter'),true);

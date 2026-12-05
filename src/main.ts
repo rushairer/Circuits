@@ -982,7 +982,7 @@ function side(){
    const cards=exampleCatalog.map(item=>
      '<button class="example-card" data-load-example="'+item.id+'"><strong>'+escape(item.title)+'</strong><small>'+escape(item.description)+'</small></button>'
    ).join('');
-   return '<h2>示例电路 · '+exampleCatalog.length+' 个</h2><div class="field"><p>从示例创建独立的新工程，不会覆盖当前电路；自动匹配非线性 DC 或 RC 暂态模式。</p><button data-action="parts">返回元件库</button></div><div class="example-list">'+cards+'</div>';
+   return '<h2>示例电路 · '+exampleCatalog.length+' 个</h2><div class="field"><p>从示例创建独立的新工程，不会覆盖当前电路；自动匹配非线性 DC、RC 暂态或 Arduino 代码预览。</p><button data-action="parts">返回元件库</button></div><div class="example-list">'+cards+'</div>';
  }
  if(showProjects){
    const rows=[...workspace.slots].sort((a,b)=>b.updatedAt-a.updatedAt).map(slot=>
@@ -1917,8 +1917,8 @@ function handleClick(e:CanvasClick){
    const id='example-'+uid();
    workspace=createProject(workspace,id,doc,Date.now());
    openWorkspace(id);
-   simulationMode=exampleId.startsWith('rc-')?'rc':exampleId==='gpio-d13-led'||exampleId==='uno-serial'||exampleId==='uno-for-pulse'?'classic':'nonlinear';
-   showCode=exampleId==='gpio-d13-led'||exampleId==='uno-serial'||exampleId==='uno-for-pulse';
+   simulationMode=exampleId.startsWith('rc-')?'rc':exampleId==='gpio-d13-led'||exampleId.startsWith('uno-')?'classic':'nonlinear';
+   showCode=exampleId==='gpio-d13-led'||exampleId.startsWith('uno-');
    rcTimeIndex=0;rcTraceId='';rcWindowSeconds=0.5;rcConvergence=null;
    render();return;
  }

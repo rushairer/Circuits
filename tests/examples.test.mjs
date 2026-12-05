@@ -9,19 +9,21 @@ import { analyzeRC } from '../.test-dist/core/rc-transient.js';
 import { analyzeRCNetwork } from '../.test-dist/core/rc-network.js';
 import { analyzeGpioD13 } from '../.test-dist/core/gpio-d13.js';
 import { compileUnoPreview, sampleUnoSerial } from '../.test-dist/core/uno-preview.js';
+import { compileUnoCircuitPreview,analyzeUnoGpioDisplay,unoGpioGlowOpacity,sampleUnoSerialWithInputs } from '../.test-dist/core/gpio-preview.js';
+import { sampleUnoPreview } from '../.test-dist/core/uno-preview.js';
 import { createScopeCapture } from '../.test-dist/core/scope.js';
 import { readRcVoltageProbe, readRcCurrentProbe } from '../.test-dist/core/rc-probes.js';
 
 test('all documented example circuits are valid versioned JSON projects',()=>{
- assert.equal(exampleCatalog.length,15);
+ assert.equal(exampleCatalog.length,16);
  const ids=new Set(exampleCatalog.map(e=>e.id));
- assert.equal(ids.size,15);
+ assert.equal(ids.size,16);
  for(const e of exampleCatalog){
   const p=createExample(e.id);
   assert.ok(p,e.id);
   assert.ok(validProject(p),e.id);
   assert.equal(p.schemaVersion,2);
-  const result=(e.id==='uno-serial'||e.id==='uno-for-pulse')?compileUnoPreview(p.code):e.id==='gpio-d13-led'?analyzeGpioD13(p,true):
+  const result=e.id==='uno-pot-pwm'?compileUnoCircuitPreview(p):(e.id==='uno-serial'||e.id==='uno-for-pulse')?compileUnoPreview(p.code):e.id==='gpio-d13-led'?analyzeGpioD13(p,true):
     e.id==='rc-parallel'||e.id==='rc-series'?analyzeRCNetwork(p):
     e.id.startsWith('rc-')?analyzeRC(p):analyzeDC(p);
   assert.equal(result.ok,true,e.id+': '+result.reason);
@@ -176,4 +178,22 @@ test('opening a routed starter preserves the original demo and its electrical en
  assert.deepEqual(analyzeDC(starter),analyzeDC(original));
  assert.deepEqual(original,before);
  assert.deepEqual(demo(),before);
+});
+
+test('ADC PWM starter is a real wired, immutable project with three distinct brightness levels',()=>{
+ const p=createExample('uno-pot-pwm'),before=structuredClone(p);
+ assert.ok(validProject(p));
+ assert.equal(p.parts.length,4);assert.equal(p.wires.length,6);
+ const glows=[];
+ for(const [position,adc,duty] of [[100,0,0],[50,511,127],[0,1023,255]]){
+  const runtime={...p,parts:p.parts.map(x=>x.id==='pot'?{...x,wiperPercent:position}:x)};
+  const r=compileUnoCircuitPreview(runtime);assert.ok(r.ok,r.reason);
+  assert.equal(r.adcPwm.adc,adc);assert.equal(r.adcPwm.duty,duty);
+  const display=analyzeUnoGpioDisplay(runtime,sampleUnoPreview(r,37));
+  assert.ok(display.ok,display.reason);assert.ok(display.pwmAverage?.ok);
+  glows.push(Number(unoGpioGlowOpacity(display,'l1')));
+  assert.equal(sampleUnoSerialWithInputs(runtime,r,37).lines.at(-1).text,String(adc));
+ }
+ assert.equal(glows[0],0);assert.ok(glows[1]>0&&glows[1]<.28);assert.equal(glows[2],.28);
+ assert.deepEqual(p,before);assert.deepEqual(createExample('uno-pot-pwm'),before);
 });
