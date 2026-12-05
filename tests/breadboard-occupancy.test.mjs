@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectInsertions, reconcileInsertions, snapPartToBreadboard } from '../.test-dist/core/placement.js';
+import { detectInsertions, reconcileInsertions, snapPartToBreadboard, hasBreadboardContactConflict } from '../.test-dist/core/placement.js';
+import { buildNetlist } from '../.test-dist/core/netlist.js';
 import { validProject } from '../.test-dist/model.js';
 
 const board={id:'board',kind:'breadboard',x:0,y:0,rotation:0};
@@ -22,6 +23,12 @@ test('existing lead wins over earlier part in array; releasing the owner frees t
  assert.equal(hole(next,'r','a'),'hole-a-0');
  assert.equal(hole(next,'l','anode'),undefined);
  assert.equal(hole(next,'l','cathode'),'hole-a-6');
+ assert.equal(hasBreadboardContactConflict(next,'l'),true);
+ assert.equal(hasBreadboardContactConflict(next,'r'),false);
+ const net=buildNetlist(next),node=(componentId,pinId)=>net.netOf({componentId,pinId});
+ assert.equal(node('r','a'),node('board','hole-a-0'));
+ assert.notEqual(node('l','anode'),node('board','hole-a-0'));
+ assert.equal(node('l','cathode'),node('board','hole-a-6'));
  exclusive(next);
  assert.deepEqual(reconcileInsertions(next),next);
  const released=reconcileInsertions({...next,parts:[board,led,{...resistor,y:300}]});
@@ -61,6 +68,7 @@ test('four-pin button mount is atomic and retained mounts win over newly placed 
  const occupied=reconcileInsertions(project([board,resistor,button]));
  const rejected=snapPartToBreadboard(occupied,'pb',1);
  assert.equal(contacts(rejected,'pb').length,0);
+ assert.equal(hasBreadboardContactConflict(rejected,'pb'),true);
  assert.equal(hole(rejected,'r','a'),'hole-a-0');
  const mounted=snapPartToBreadboard(project([board,button]),'pb',1);
  assert.deepEqual(contacts(mounted,'pb').map(i=>i.holeId),['hole-d-0','hole-a-0','hole-d-6','hole-a-6']);
