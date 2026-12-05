@@ -47,9 +47,17 @@ function buttonFit(part:Part,board:Part,holes:readonly ButtonHole[],radius:numbe
  return out;
 }
 
-/** Materialize spatial physical contacts as explicit pin-to-hole identities. */
+/** A physical socket is independent of its electrical strip and of drawn wires. */
+const holeKey=(contact:Pick<Insertion,'boardId'|'holeId'>)=>contact.boardId+'::'+contact.holeId;
+const contactKey=(contact:Insertion)=>contact.componentId+'::'+contact.pinId+'::'+holeKey(contact);
+
+/** Materialize exclusive spatial contacts. Existing geometrically valid
+ * contacts win over new candidates; a four-pin button is an atomic group.
+ * Old overlapping imports remain readable, but conflicting claims normalize
+ * deterministically in project part order instead of creating false contact.
+ */
 export function detectInsertions(project:Project,radius=5.5):Insertion[] {
- const insertions:Insertion[]=[];
+ const groups:Insertion[][]=[];
  for(const part of project.parts){
   if(!isInsertable(part))continue;
   if(part.kind==='pushbutton'){
@@ -59,17 +67,30 @@ export function detectInsertions(project:Project,radius=5.5):Insertion[] {
     project.parts.find(p=>p.kind==='breadboard'&&previous.every(i=>i.boardId===p.id)):undefined;
    if(board){
     const fit=buttonFit(part,board,buttonHoles(board),radius);
-    if(fit)insertions.push(...fit);
+    if(fit)groups.push(fit);
    }
    continue;
   }
   for(const pinId of Object.keys(pins[part.kind])){
    const position=pinWorld({componentId:part.id,pinId},[part]);
    const hit=position&&nearestBreadboardHole(project,position,radius);
-   if(hit)insertions.push({componentId:part.id,pinId,boardId:hit.boardId,holeId:hit.holeId});
+   if(hit)groups.push([{componentId:part.id,pinId,boardId:hit.boardId,holeId:hit.holeId}]);
   }
  }
- return insertions;
+ const previous=new Set((project.insertions??[]).map(contactKey));
+ const occupied=new Set<string>(),accepted=new Set<Insertion[]>();
+ // Reserve the existing contacts first, independent of where their parts
+ // appear in the project. Invalid/stale contacts cannot reserve a hole.
+ for(const retained of [true,false]){
+  for(const group of groups){
+   if(group.every(i=>previous.has(contactKey(i)))!==retained)continue;
+   if(group.some(i=>occupied.has(holeKey(i))))continue;
+   accepted.add(group);
+   for(const i of group)occupied.add(holeKey(i));
+  }
+ }
+ // Maintain the historical serialization order of parts and pins.
+ return groups.filter(group=>accepted.has(group)).flat();
 }
 export function reconcileInsertions(project:Project):Project {
  return {...project,insertions:detectInsertions(project)};
@@ -83,6 +104,9 @@ export function reconcileInsertions(project:Project):Project {
 export function snapPartToBreadboard(project:Project,id:string,radius=11):Project {
  const part=project.parts.find(p=>p.id===id);
  if(!part||!isInsertable(part))return reconcileInsertions(project);
+ // Other parts retain their valid contacts; the moving part cannot reserve
+ // sockets against itself. Wires are intentionally not physical occupants.
+ const occupied=new Set(detectInsertions({...project,parts:project.parts.filter(p=>p.id!==id)}).map(holeKey));
  if(part.kind==='pushbutton'){
   if(!Number.isFinite(radius)||radius<=0)return reconcileInsertions(project);
   const anchor=pinWorld({componentId:id,pinId:'a'},[part])!;
@@ -96,7 +120,7 @@ export function snapPartToBreadboard(project:Project,id:string,radius=11):Projec
     const moved={...part,x:part.x+dx,y:part.y+dy};
     if(Math.abs(moved.x)>100000||Math.abs(moved.y)>100000)continue;
     const contacts=buttonFit(moved,board,holes,5.5);
-    if(contacts)best={part:moved,contacts,distance};
+    if(contacts&&!contacts.some(i=>occupied.has(holeKey(i))))best={part:moved,contacts,distance};
    }
   }
   if(!best)return reconcileInsertions(project);
@@ -108,7 +132,7 @@ export function snapPartToBreadboard(project:Project,id:string,radius=11):Projec
  for(const pinId of Object.keys(pins[part.kind])){
   const at=pinWorld({componentId:part.id,pinId},[part]);
   const hole=at&&nearestBreadboardHole(project,at,radius);
-  if(at&&hole&&(!chosen||hole.distance<chosen.hole.distance))chosen={at,hole};
+  if(at&&hole&&!occupied.has(holeKey(hole))&&(!chosen||hole.distance<chosen.hole.distance))chosen={at,hole};
  }
  if(!chosen)return reconcileInsertions(project);
  const deltaX=chosen.hole.position.x-chosen.at.x,deltaY=chosen.hole.position.y-chosen.at.y;
