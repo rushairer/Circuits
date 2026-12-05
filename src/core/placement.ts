@@ -140,6 +140,26 @@ export function snapPartToBreadboard(project:Project,id:string,radius=11):Projec
  return reconcileInsertions({...project,parts:project.parts.map(p=>p.id===id?updated:p)});
 }
 
+/** Inspector-only diagnostic: a nearby hole is already occupied by another
+ * component lead. Never reserve a socket or change the electrical project here.
+ */
+export function hasBreadboardContactConflict(project:Project,id:string,radius=5.5):boolean {
+ const part=project.parts.find(p=>p.id===id);
+ if(!part||!isInsertable(part))return false;
+ const occupied=new Set((project.insertions??[]).filter(i=>i.componentId!==id).map(holeKey));
+ if(part.kind==='pushbutton'){
+  return project.parts.filter(p=>p.kind==='breadboard').some(board=>{
+   const fit=buttonFit(part,board,buttonHoles(board),radius);
+   return fit!==null&&fit.some(i=>occupied.has(holeKey(i)));
+  });
+ }
+ return Object.keys(pins[part.kind]).some(pinId=>{
+  const position=pinWorld({componentId:id,pinId},[part]);
+  const hit=position&&nearestBreadboardHole(project,position,radius);
+  return hit!==null&&occupied.has(holeKey(hit));
+ });
+}
+
 /** Find the physically inserted board terminal for an electrically named pin. */
 export function insertionTarget(project:Project,endpoint:Endpoint):Endpoint|null {
  const match=(project.insertions??[]).find(x=>x.componentId===endpoint.componentId&&x.pinId===endpoint.pinId);
