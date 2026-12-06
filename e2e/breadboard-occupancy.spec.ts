@@ -24,6 +24,7 @@ test('occupied breadboard lead warns, releases on removal, and restores on undo/
  const original=await saved();
  const socket=(hole:string)=>page.locator('.breadboard-sockets[data-part="board"] .pin[data-pin="'+hole+'"]');
  await expect(socket('hole-a-0')).toHaveAttribute('data-socket-occupancy','occupied');
+ await expect(socket('hole-a-0')).toHaveCSS('fill','rgb(25, 189, 137)');
  await expect(socket('hole-a-8')).toHaveAttribute('data-socket-occupancy','occupied');
  await expect(socket('hole-a-6')).toHaveAttribute('data-socket-occupancy','occupied');
  await expect(socket('hole-b-8')).toHaveAttribute('data-socket-occupancy','available');
