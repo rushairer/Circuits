@@ -59,7 +59,7 @@ import { zoomAt, panBy, fitCircuit } from './core/viewport.js';
 import { linearPathBounds, wireViewportBounds, outsideWireViewport, WIRE_CULL_THRESHOLD, type WireBounds } from './core/wire-viewport.js';
 import { translateComponents, removeComponents, rotateComponents, componentsWithinRect } from './core/selection.js';
 import { appendConnection, reconnectEndpoint, nearestTerminal, identicalConnection, type TerminalHit } from './core/connections.js';
-import { reconcileInsertions, snapPartToBreadboard, suggestPalettePosition, hasBreadboardContactConflict } from './core/placement.js';
+import { reconcileInsertions, snapPartToBreadboard, suggestPalettePosition, hasBreadboardContactConflict, nearestBreadboardHole } from './core/placement.js';
 const app=document.querySelector<HTMLDivElement>('#app')!;
 const schematicTerminalDrag=createSchematicTerminalDrag(app,commitSchematicConnection);
 const schematicComponentDrag=createSchematicComponentDrag(app,prepareSchematicComponentDrag);
@@ -576,7 +576,25 @@ function canvas(){
     (w.bends??[]).map((p,i)=>'<circle class="bend-handle" data-wire="'+w.id+'" data-bend-index="'+i+'" data-selected="'+(selectedBend?.id===w.id&&selectedBend.index===i)+'" cx="'+p.x+'" cy="'+p.y+'" r="8" fill="#ffffff" stroke="#17ad61" stroke-width="3" tabindex="0" role="button" aria-label="导线折点 '+(i+1)+'：按 Delete 删除"/>').join('')
   ).join('');
   const readings=isRunning&&simulationMode==='classic'?evaluate(electricalProject(),momentary.pressed):null;
- const insertedPins=new Set((project.insertions??[]).flatMap(x=>[x.componentId+'::'+x.pinId,x.boardId+'::'+x.holeId]));
+ // During a single lead-part drag, show only stationary occupied sockets.
+ // The saved insertion list is deliberately not edited until pointer-up.
+ const movingLead=drag?.ids.length===1?project.parts.find(p=>p.id===drag?.ids[0]&&
+   (p.kind==='resistor'||p.kind==='led')):undefined;
+ const stationaryContacts=(project.insertions??[]).filter(i=>i.componentId!==movingLead?.id);
+ const occupiedHoles=new Set(stationaryContacts.map(i=>i.boardId+'::'+i.holeId));
+ const insertedPins=new Set(stationaryContacts.flatMap(x=>[x.componentId+'::'+x.pinId,x.boardId+'::'+x.holeId]));
+ // A raw geometric preview, not a promise of the eventual snapped fit.
+ // Keep all preview shapes outside the terminal hit layers.
+ const socketPreview=movingLead?Object.keys(pins[movingLead.kind]).map(pinId=>{
+   const at=pinWorld({componentId:movingLead.id,pinId},[movingLead]);
+   const hit=at&&nearestBreadboardHole(project,at,5.5);
+   if(!hit)return '';
+   const occupied=occupiedHoles.has(hit.boardId+'::'+hit.holeId);
+   return '<circle data-insertion-preview="'+(occupied?'conflict':'available')+
+     '" data-preview-board="'+escape(hit.boardId)+'" data-preview-hole="'+escape(hit.holeId)+
+     '" cx="'+hit.position.x+'" cy="'+hit.position.y+'" r="7" fill="none" stroke="'+
+     (occupied?'#d43b3b':'#159b64')+'" stroke-width="2.5" vector-effect="non-scaling-stroke" pointer-events="none"/>';
+ }).join(''):'';
  // Breadboards are the substrate: draw them behind inserted resistors and LEDs.
  const liveButtons=new Set(momentaryCanvasEnabled()?wiredMomentaryButtons().map(p=>p.id):[]);
  const renderPart=(c:Part,socketsOnly=false):string=>{
@@ -596,7 +614,7 @@ function canvas(){
       .map(([name,p])=>{
         const inserted=insertedPins.has(c.id+'::'+name);
         return '<circle class="pin-hit" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?5.25:c.kind==='arduino'?UNO_SOCKET_HIT_RADIUS:13)+'" fill="transparent" pointer-events="all" aria-hidden="true"/>'+
-          '<circle class="pin" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?4.4:c.kind==='arduino'?4:7)+'" fill="'+(board?'transparent':inserted?'#19bd89':'#e6c08a')+'" stroke="'+(inserted?'#057d62':board?'#b2c4cb':'#a58142')+'" stroke-width="'+(board?1.2:2)+'"><title>'+name+(inserted?' · 已插入':'')+'</title></circle>';
+          '<circle class="pin" data-part="'+c.id+'" data-pin="'+name+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(board?4.4:c.kind==='arduino'?4:7)+'"'+(board?' data-socket-occupancy="'+(inserted?'occupied':'available')+'"':'')+' fill="'+(board?(inserted?'#19bd89':'transparent'):inserted?'#19bd89':'#e6c08a')+'" stroke="'+(inserted?'#057d62':board?'#b2c4cb':'#a58142')+'" stroke-width="'+(board?1.2:2)+'"><title>'+name+(inserted?(board?' · 元件引脚已占用':' · 已插入'):'')+'</title></circle>';
       }).join('');
     const layerClass=socketsOnly?'breadboard-sockets':'item '+(selectedIds.has(c.id)?'selected':'');
     const accessibility=socketsOnly?'':(liveMomentary||livePot)?' role="group" aria-label="'+escape(labels[c.kind]+' '+(c.name||c.id))+'"':
@@ -651,7 +669,7 @@ function canvas(){
   const layers=composeCircuitLayers({
     substrate,wires,'board-sockets':boardSockets,components,
     'wire-controls':bendHandles+terminalHandles,
-    overlays:noteLayer+marqueeMarkup+snapLines+draftWire+hoverMarkup
+    overlays:noteLayer+marqueeMarkup+snapLines+draftWire+socketPreview+hoverMarkup
   });
   return '<svg id="board" viewBox="0 0 1100 800"><defs><pattern id="dot" width="21" height="21" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c5cfd3"/></pattern></defs><rect width="1100" height="800" fill="#f3f5f6"/><rect width="1100" height="800" fill="url(#dot)"/><g id="scene" transform="translate('+panX+' '+panY+') scale('+zoom+')">'+layers+'</g></svg>';
 }
@@ -894,8 +912,10 @@ function updatePinHover(target:Element,clientX:number,clientY:number){
  indicator.setAttribute('transform','translate('+hit.point.x+' '+hit.point.y+')');
  const label=app.querySelector<SVGTextElement>('#pin-hover-label');
  const background=app.querySelector<SVGRectElement>('#pin-hover-backdrop');
- if(label)label.textContent=hit.endpoint.pinId;
- if(background)background.setAttribute('width',String(Math.max(48,hit.endpoint.pinId.length*8+12)));
+ const occupied=(project.insertions??[]).some(i=>i.boardId===hit.endpoint.componentId&&i.holeId===hit.endpoint.pinId);
+ const caption=hit.endpoint.pinId+(occupied?' · 已占用':'');
+ if(label)label.textContent=caption;
+ if(background)background.setAttribute('width',String(Math.max(48,caption.length*12+12)));
 }
 function updateWireCursor(point:Point){
  if(!wiring)return;
