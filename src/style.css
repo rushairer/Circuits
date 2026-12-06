@@ -132,6 +132,7 @@
    socket centers enter the foreground hit layer. Dense 9px row halos MUST
    NOT cover conductor strokes or block editing directly on the board. */
 .breadboard-sockets .pin{fill:transparent;cursor:crosshair}
+.breadboard-sockets .pin[data-socket-occupancy="occupied"]{fill:#19bd89}
 .breadboard-sockets .pin-hit{cursor:crosshair}
 [data-layer="substrate"] .item{cursor:move}
 [data-layer="wire-controls"] .bend-handle,
